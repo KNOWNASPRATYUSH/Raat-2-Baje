@@ -395,10 +395,12 @@ EscapeEvent.OnClientEvent:Connect(function(total)
 	task.delay(4, function() toastLabel.Visible = false end)
 end)
 
--- Mode Selector in Room 100 Lobby (Mouse cleanly unlocked!)
-if not Remotes:WaitForChild("IsPrivateServer").Value then
-	modalOpenCount += 1
-	syncCameraLock()
+-- Kamla-style Short Story Intro + Mode Selector in Room 100 Lobby (Mouse cleanly unlocked!)
+local function showModeSelector()
+	if Remotes:WaitForChild("IsPrivateServer").Value then
+		syncCameraLock()
+		return
+	end
 
 	local modePanel = Instance.new("Frame")
 	modePanel.Size = UDim2.new(0, 390, 0, 260)
@@ -468,8 +470,169 @@ if not Remotes:WaitForChild("IsPrivateServer").Value then
 	multiBtn.Parent = modePanel
 	Instance.new("UICorner", multiBtn).CornerRadius = UDim.new(0, 10)
 	multiBtn.MouseButton1Click:Connect(function() closeMode("multiplayer") end)
-else
+end
+
+do
+	modalOpenCount += 1
 	syncCameraLock()
+
+	local storySlides = {
+		{
+			tag = "CHAPTER I  •  1998 FIRE",
+			title = "BLOCK-C HOSTEL",
+			body = "In the winter of 1998, a fire tore through Block-C during the 2:00 AM power cut.\n\nThe old hostel caretaker never escaped the corridor.",
+		},
+		{
+			tag = "CHAPTER II  •  RAAT 2:00 BAJE",
+			title = "HE STILL WALKS",
+			body = "Every night when the lights flicker out, he drags himself back into the hall —\nhunched in charred rags, swinging a rusted red lantern, hunting anyone still awake.",
+		},
+		{
+			tag = "CHAPTER III  •  SURVIVE",
+			title = "YOUR ONLY ESCAPE",
+			body = "Open the doors to Rooms 101, 102 & 104 to recover 3 Fuse Keys.\nWhen you hear footsteps, hide inside a Steel Almirah [E].\nReach the East Rooftop Gate before he finds you.",
+		},
+	}
+
+	local storyBg = Instance.new("Frame")
+	storyBg.Name = "StoryIntro"
+	storyBg.Size = UDim2.new(1, 0, 1, 0)
+	storyBg.BackgroundColor3 = Color3.fromRGB(5, 5, 8)
+	storyBg.BackgroundTransparency = 0.08
+	storyBg.ZIndex = 18
+	storyBg.Parent = gui
+
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(0, 520, 0, 290)
+	card.Position = UDim2.new(0.5, -260, 0.5, -145)
+	card.BackgroundColor3 = Color3.fromRGB(12, 11, 14)
+	card.ZIndex = 19
+	card.Parent = storyBg
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 18)
+	local cs = Instance.new("UIStroke", card)
+	cs.Color = Color3.fromRGB(185, 28, 28)
+	cs.Thickness = 1.5
+	cs.Transparency = 0.25
+
+	local tagLbl = Instance.new("TextLabel")
+	tagLbl.Size = UDim2.new(1, -120, 0, 24)
+	tagLbl.Position = UDim2.new(0, 24, 0, 20)
+	tagLbl.BackgroundTransparency = 1
+	tagLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+	tagLbl.Font = Enum.Font.GothamBold
+	tagLbl.TextSize = 11
+	tagLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tagLbl.ZIndex = 20
+	tagLbl.Parent = card
+
+	local skipBtn = Instance.new("TextButton")
+	skipBtn.Size = UDim2.new(0, 68, 0, 26)
+	skipBtn.Position = UDim2.new(1, -90, 0, 18)
+	skipBtn.BackgroundColor3 = Color3.fromRGB(39, 39, 46)
+	skipBtn.TextColor3 = Color3.fromRGB(212, 212, 216)
+	skipBtn.Font = Enum.Font.GothamBold
+	skipBtn.TextSize = 11
+	skipBtn.Text = "Skip"
+	skipBtn.Modal = true
+	skipBtn.ZIndex = 20
+	skipBtn.Parent = card
+	Instance.new("UICorner", skipBtn).CornerRadius = UDim.new(0, 8)
+
+	local sTitle = Instance.new("TextLabel")
+	sTitle.Size = UDim2.new(1, -48, 0, 38)
+	sTitle.Position = UDim2.new(0, 24, 0, 48)
+	sTitle.BackgroundTransparency = 1
+	sTitle.TextColor3 = Color3.fromRGB(251, 191, 36)
+	sTitle.Font = Enum.Font.GothamBlack
+	sTitle.TextSize = 24
+	sTitle.TextXAlignment = Enum.TextXAlignment.Left
+	sTitle.ZIndex = 20
+	sTitle.Parent = card
+
+	local sBody = Instance.new("TextLabel")
+	sBody.Size = UDim2.new(1, -48, 0, 118)
+	sBody.Position = UDim2.new(0, 24, 0, 96)
+	sBody.BackgroundTransparency = 1
+	sBody.TextColor3 = Color3.fromRGB(228, 228, 231)
+	sBody.Font = Enum.Font.Gotham
+	sBody.TextSize = 14
+	sBody.TextWrapped = true
+	sBody.TextXAlignment = Enum.TextXAlignment.Left
+	sBody.TextYAlignment = Enum.TextYAlignment.Top
+	sBody.LineHeight = 1.25
+	sBody.ZIndex = 20
+	sBody.Parent = card
+
+	local progressLbl = Instance.new("TextLabel")
+	progressLbl.Size = UDim2.new(0, 100, 0, 36)
+	progressLbl.Position = UDim2.new(0, 24, 1, -56)
+	progressLbl.BackgroundTransparency = 1
+	progressLbl.TextColor3 = Color3.fromRGB(161, 161, 170)
+	progressLbl.Font = Enum.Font.GothamBold
+	progressLbl.TextSize = 12
+	progressLbl.TextXAlignment = Enum.TextXAlignment.Left
+	progressLbl.ZIndex = 20
+	progressLbl.Parent = card
+
+	local nextBtn = Instance.new("TextButton")
+	nextBtn.Size = UDim2.new(0, 148, 0, 40)
+	nextBtn.Position = UDim2.new(1, -172, 1, -58)
+	nextBtn.BackgroundColor3 = Color3.fromRGB(220, 38, 38)
+	nextBtn.TextColor3 = Color3.new(1, 1, 1)
+	nextBtn.Font = Enum.Font.GothamBlack
+	nextBtn.TextSize = 13
+	nextBtn.Text = "Next  →"
+	nextBtn.Modal = true
+	nextBtn.ZIndex = 20
+	nextBtn.Parent = card
+	Instance.new("UICorner", nextBtn).CornerRadius = UDim.new(0, 10)
+
+	local idx = 1
+	local typeToken = 0
+	local finished = false
+
+	local function finishStory()
+		if finished then return end
+		finished = true
+		typeToken += 1
+		storyBg:Destroy()
+		if Remotes:WaitForChild("IsPrivateServer").Value then
+			modalOpenCount = math.max(0, modalOpenCount - 1)
+			syncCameraLock()
+		else
+			showModeSelector()
+		end
+	end
+
+	local function showSlide(i)
+		local sl = storySlides[i]
+		tagLbl.Text = sl.tag
+		sTitle.Text = sl.title
+		progressLbl.Text = i .. " / " .. #storySlides
+		nextBtn.Text = (i == #storySlides) and "ENTER HOSTEL →" or "Next  →"
+		sBody.Text = ""
+		typeToken += 1
+		local myToken = typeToken
+		task.spawn(function()
+			local full = sl.body
+			for k = 1, #full do
+				if typeToken ~= myToken or finished then return end
+				sBody.Text = string.sub(full, 1, k)
+				task.wait(0.018)
+			end
+		end)
+	end
+
+	nextBtn.MouseButton1Click:Connect(function()
+		if idx < #storySlides then
+			idx += 1
+			showSlide(idx)
+		else
+			finishStory()
+		end
+	end)
+	skipBtn.MouseButton1Click:Connect(finishStory)
+	showSlide(1)
 end
 
 -- Phone Flashlight attached to Head
