@@ -79,7 +79,7 @@ func _make_brick_texture() -> ImageTexture:
 	var img := Image.create(128, 64, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.58, 0.22, 0.09))
 	for y in range(64):
-		var row := int(y / 16)
+		var row: int = int(float(y) / 16.0)
 		var offset := 16 if row % 2 == 1 else 0
 		for x in range(128):
 			if y % 16 == 0 or (x + offset) % 32 == 0:
