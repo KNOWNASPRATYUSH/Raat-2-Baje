@@ -57,6 +57,7 @@ import {
   getEventById,
   getStageLabel,
   performStreetActivity,
+  resolveHospitalAdmission,
   SAVE_KEY,
 } from './engine/simulation';
 import type { AvatarConfig, GameState, NpcId, PlayerPosition } from './types/game';
@@ -91,6 +92,7 @@ export function App() {
   const [kiranaOpen, setKiranaOpen] = useState(false);
   const [hustleGameOpen, setHustleGameOpen] = useState(false);
   const [encounterModal, setEncounterModal] = useState<StreetEncounter | null>(null);
+  const [hospitalModal, setHospitalModal] = useState<{ bill: number; reason: string } | null>(null);
   const [cricketOpen, setCricketOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -129,6 +131,7 @@ export function App() {
     setKiranaOpen(false);
     setHustleGameOpen(false);
     setEncounterModal(null);
+    setHospitalModal(null);
     setCricketOpen(false);
     setToast(null);
   };
@@ -191,6 +194,12 @@ export function App() {
         setGame(res.next);
         setToast(res.toast);
         maybeTriggerEncounter();
+      } else if (bId === 'hospital') {
+        const bill = game.age < 16 ? 350 : 900;
+        setHospitalModal({
+          bill,
+          reason: 'Routine checkup & tonic at City Civil Hospital.',
+        });
       } else if (bId === 'sharma_house') {
         const res = performStreetActivity(game, 'sharma_peek');
         setGame(res.next);
@@ -226,6 +235,7 @@ export function App() {
       kiranaOpen ||
       hustleGameOpen ||
       encounterModal ||
+      hospitalModal ||
       cricketOpen ||
       controlsOpen ||
       hudPanel
@@ -274,6 +284,12 @@ export function App() {
         onPositionCommit={handlePositionCommit}
         onNearbyChange={setNearby}
         onInteract={handleInteract}
+        onAccident={(bill) => {
+          setHospitalModal({
+            bill,
+            reason: 'You stepped into moving traffic and got hit! An ambulance rushed you to City Civil Hospital.',
+          });
+        }}
       />
 
       {/* TOP-LEFT HUD: FREE-FIRE-STYLE CHARACTER CARD (CLICK TO EXPAND) */}
@@ -1128,6 +1144,71 @@ export function App() {
                   {ch.label}
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* === MODAL 4E: HOSPITAL & ACCIDENT BILL === */}
+      {hospitalModal && (
+        <div className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-stone-900 border border-rose-500/45 rounded-3xl p-6 space-y-4 shadow-2xl animate-fade-slide">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                + City Civil Hospital
+              </span>
+              <span className="font-mono-num text-sm font-bold text-rose-300">
+                Bill: {formatINR(hospitalModal.bill)}
+              </span>
+            </div>
+
+            <h3 className="font-serif-display text-2xl font-bold text-stone-50">
+              Emergency Ward
+            </h3>
+            <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
+              {hospitalModal.reason} Your current balance is{' '}
+              <strong className={game.stats.money < 0 ? 'text-rose-400' : 'text-emerald-300'}>
+                {formatINR(game.stats.money)}
+              </strong>
+              .
+            </p>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const res = resolveHospitalAdmission(game, hospitalModal.bill, 'self');
+                  setGame(res.next);
+                  setHospitalModal(null);
+                  setToast(res.message);
+                }}
+                className="w-full p-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 text-left cursor-pointer"
+              >
+                <div className="text-sm font-semibold text-stone-100">
+                  Pay Bill Yourself ({formatINR(hospitalModal.bill)})
+                </div>
+                <div className="text-xs text-stone-400">
+                  {game.stats.money >= hospitalModal.bill
+                    ? 'Deducts from your savings & restores Health.'
+                    : 'Not enough cash — you will go into negative (-₹) debt and must earn it back!'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const res = resolveHospitalAdmission(game, hospitalModal.bill, 'papa');
+                  setGame(res.next);
+                  setHospitalModal(null);
+                  setToast(res.message);
+                }}
+                className="w-full p-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-left cursor-pointer"
+              >
+                <div className="text-sm">Call Papa for Help</div>
+                <div className="text-xs opacity-80 font-normal">
+                  Papa only agrees if your bond &amp; izzat are solid—otherwise he refuses and you pay in debt!
+                </div>
+              </button>
             </div>
           </div>
         </div>

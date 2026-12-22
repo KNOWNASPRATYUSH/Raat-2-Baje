@@ -1,11 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import {
-  SIDEWALK_BOTTOM,
-  SIDEWALK_TOP,
   STREET_BUILDINGS,
   STREET_NPCS,
-  WORLD_WIDTH,
+  WORLD_MAX_X,
+  WORLD_MAX_Z,
+  WORLD_MIN_X,
+  WORLD_MIN_Z,
   type StreetBuilding,
   type StreetNpc,
 } from '../data/world';
@@ -33,33 +34,28 @@ interface Mohalla3DCanvasProps {
   onPositionCommit: (pos: PlayerPosition) => void;
   onNearbyChange: (target: NearbyTarget) => void;
   onInteract: (target: NonNullable<NearbyTarget>) => void;
+  onAccident: (billAmount: number) => void;
 }
 
 interface CharacterRig {
   group: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
 }
 
 interface AmbientWalker {
   rig: CharacterRig;
   x: number;
   z: number;
+  axis: 'x' | 'z';
   dir: number;
   speed: number;
-  minX: number;
-  maxX: number;
+  min: number;
+  max: number;
   phase: number;
 }
-
-const SCALE_X = 0.05;
-const SCALE_Z = 0.08;
-const to3DX = (wx: number) => (wx - 1200) * SCALE_X;
-const to3DZ = (wy: number) => (wy - 330) * SCALE_Z;
-const toWorldX = (x3d: number) => x3d / SCALE_X + 1200;
-const toWorldY = (z3d: number) => z3d / SCALE_Z + 330;
 
 function getAgeHeightScale(age: number): number {
   if (age <= 7) return 0.74;
@@ -77,18 +73,21 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
   onPositionCommit,
   onNearbyChange,
   onInteract,
+  onAccident,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const npcLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const promptRef = useRef<HTMLDivElement | null>(null);
+  const radarPlayerRef = useRef<HTMLDivElement | null>(null);
 
   const posRef = useRef<PlayerPosition>({ ...game.playerPos });
   const targetClickRef = useRef<{ x: number; y: number } | null>(null);
   const keysRef = useRef<Record<string, boolean>>({});
   const walkPhaseRef = useRef(0);
   const stepCooldownRef = useRef(0);
+  const accidentCooldownRef = useRef(2);
   const lastNearbyKeyRef = useRef('');
-  const yawRef = useRef(Math.PI * 0.5); // Start looking down the Indian street (+X)!
+  const yawRef = useRef(Math.PI * 0.5);
   const pitchRef = useRef(-0.04);
   const dragRef = useRef<{ active: boolean; lastX: number; lastY: number; moved: boolean }>({
     active: false,
@@ -105,6 +104,15 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
   const onInteractRef = useRef(onInteract);
   const onNearbyChangeRef = useRef(onNearbyChange);
   const onPositionCommitRef = useRef(onPositionCommit);
+  const onAccidentRef = useRef(onAccident);
+
+  // Sync playerPos if teleported (e.g., Hospital discharge or New Life)
+  useEffect(() => {
+    const dist = Math.hypot(game.playerPos.x - posRef.current.x, game.playerPos.y - posRef.current.y);
+    if (dist > 15) {
+      posRef.current = { ...game.playerPos };
+    }
+  }, [game.playerPos, game.started]);
 
   useEffect(() => {
     mobileDirRef.current = mobileDir;
@@ -115,6 +123,7 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     onInteractRef.current = onInteract;
     onNearbyChangeRef.current = onNearbyChange;
     onPositionCommitRef.current = onPositionCommit;
+    onAccidentRef.current = onAccident;
   }, [
     mobileDir,
     game,
@@ -124,15 +133,16 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     onInteract,
     onNearbyChange,
     onPositionCommit,
+    onAccident,
   ]);
 
-  const getNearestTarget = (wx: number, wy: number): NearbyTarget => {
+  const getNearestTarget = (wx: number, wz: number): NearbyTarget => {
     const g = gameRef.current;
     let bestNpc: { npc: StreetNpc; dist: number } | null = null;
     for (const npc of STREET_NPCS) {
       if (npc.isVisible && !npc.isVisible(g)) continue;
-      const dist = Math.hypot(npc.x - wx, npc.y - wy);
-      if (dist < 78 && (!bestNpc || dist < bestNpc.dist)) {
+      const dist = Math.hypot(npc.x - wx, npc.z - wz);
+      if (dist < 4.5 && (!bestNpc || dist < bestNpc.dist)) {
         bestNpc = { npc, dist };
       }
     }
@@ -146,8 +156,8 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
 
     let bestBld: { bld: StreetBuilding; dist: number } | null = null;
     for (const bld of STREET_BUILDINGS) {
-      const dist = Math.abs(bld.x - wx);
-      if (dist < 105 && wy < 365 && (!bestBld || dist < bestBld.dist)) {
+      const dist = Math.hypot(bld.x - wx, bld.z + 5 - wz);
+      if (dist < 7.2 && (!bestBld || dist < bestBld.dist)) {
         bestBld = { bld, dist };
       }
     }
@@ -192,7 +202,7 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     const height = container.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 200);
+    const camera = new THREE.PerspectiveCamera(64, width / height, 0.1, 240);
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
@@ -208,126 +218,96 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfff3d6, 1.3);
-    sunLight.position.set(22, 34, 18);
+    sunLight.position.set(22, 38, 18);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(512, 512);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 90;
-    sunLight.shadow.camera.left = -35;
-    sunLight.shadow.camera.right = 35;
-    sunLight.shadow.camera.top = 25;
-    sunLight.shadow.camera.bottom = -25;
+    sunLight.shadow.camera.far = 100;
+    sunLight.shadow.camera.left = -40;
+    sunLight.shadow.camera.right = 40;
+    sunLight.shadow.camera.top = 30;
+    sunLight.shadow.camera.bottom = -30;
     scene.add(sunLight);
 
-    // Textured Asphalt Road
-    const roadTex = makeAsphaltTexture();
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(150, 14),
-      new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.92 })
+    // Base Ground Terrain (190m x 160m Indian Town)
+    const terrain = new THREE.Mesh(
+      new THREE.PlaneGeometry(200, 170),
+      new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 1 })
     );
-    road.rotation.x = -Math.PI / 2;
-    road.position.set(0, 0, 5.2);
-    road.receiveShadow = true;
-    scene.add(road);
+    terrain.rotation.x = -Math.PI / 2;
+    terrain.position.set(0, -0.02, 0);
+    terrain.receiveShadow = true;
+    scene.add(terrain);
 
-    // Road Dashes & Yellow/Black Speed Breakers
+    // Road Network (GTA-Style Intersecting Avenues!)
+    const roadTex = makeAsphaltTexture();
+    const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.92 });
+    const addRoad = (w: number, d: number, x: number, z: number) => {
+      const r = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roadMat);
+      r.rotation.x = -Math.PI / 2;
+      r.position.set(x, 0.01, z);
+      r.receiveShadow = true;
+      scene.add(r);
+    };
+
+    // 1. Main East-West Avenue (Z = 4.5)
+    addRoad(180, 11, 0, 4.5);
+    // 2. Upper North Campus & Hospital Avenue (Z = -30)
+    addRoad(180, 10, 0, -30);
+    // 3. South Market & Park Avenue (Z = 34)
+    addRoad(180, 10, 0, 34);
+    // 4. North-South Cross Avenue (X = 43)
+    addRoad(11, 150, 43, 0);
+    // 5. West Cross Street (X = -38)
+    addRoad(9, 150, -38, 0);
+
+    // Road Center Dashes
     const dashMat = new THREE.MeshBasicMaterial({ color: 0xe7e5e4 });
-    const dashGeo = new THREE.PlaneGeometry(2.2, 0.16);
-    for (let dx = -62; dx <= 62; dx += 4.6) {
-      const dash = new THREE.Mesh(dashGeo, dashMat);
-      dash.rotation.x = -Math.PI / 2;
-      dash.position.set(dx, 0.015, 4.5);
-      scene.add(dash);
-    }
-
-    // Yellow-black Indian speed-breaker humps
-    for (const bx of [-22, 16]) {
-      for (let s = -4; s <= 4; s++) {
-        const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(0.55, 0.09, 1.1),
-          new THREE.MeshStandardMaterial({ color: s % 2 === 0 ? 0xfacc15 : 0x18181b })
-        );
-        stripe.position.set(bx, 0.04, 4.5 + s * 1.1);
-        scene.add(stripe);
+    const dashGeo = new THREE.PlaneGeometry(2.4, 0.16);
+    for (let dx = -84; dx <= 84; dx += 5) {
+      for (const rz of [4.5, -30, 34]) {
+        const d = new THREE.Mesh(dashGeo, dashMat);
+        d.rotation.x = -Math.PI / 2;
+        d.position.set(dx, 0.02, rz);
+        scene.add(d);
       }
     }
 
-    // Paved Sidewalk (North) & South Boundary Wall (360° open-world enclosure)
+    // Sidewalk Strips
     const sidewalkTex = makeSidewalkTexture();
-    const sidewalk = new THREE.Mesh(
-      new THREE.BoxGeometry(150, 0.22, 7.6),
-      new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.85 })
-    );
-    sidewalk.position.set(0, 0.11, -3.8);
-    sidewalk.receiveShadow = true;
-    scene.add(sidewalk);
-
-    // South Sidewalk + Park Wall + Peepal Chabutra (so 360° look has real Indian street!)
-    const southSidewalk = new THREE.Mesh(
-      new THREE.BoxGeometry(150, 0.22, 3.6),
-      new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.85 })
-    );
-    southSidewalk.position.set(0, 0.11, 13.6);
-    southSidewalk.receiveShadow = true;
-    scene.add(southSidewalk);
-
-    const southWall = new THREE.Mesh(
-      new THREE.BoxGeometry(150, 2.2, 0.5),
-      new THREE.MeshStandardMaterial({ color: 0xe7d3b0, roughness: 0.9 })
-    );
-    southWall.position.set(0, 1.1, 15.6);
-    scene.add(southWall);
-
-    // South Park Trees & Benches
-    for (let tx = -48; tx <= 48; tx += 18) {
-      const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.36, 3.2, 7),
-        new THREE.MeshStandardMaterial({ color: 0x573b26, roughness: 0.9 })
-      );
-      trunk.position.set(tx, 1.6, 17.4);
-      scene.add(trunk);
-      const crown = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(2.5, 0),
-        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 })
-      );
-      crown.position.set(tx, 4.1, 17.4);
-      scene.add(crown);
-
-      // Green Park Bench
-      const bench = new THREE.Mesh(
-        new THREE.BoxGeometry(2.2, 0.45, 0.7),
-        new THREE.MeshStandardMaterial({ color: 0x047857 })
-      );
-      bench.position.set(tx + 5, 0.45, 13.6);
-      scene.add(bench);
-    }
-
-    const backGround = new THREE.Mesh(
-      new THREE.PlaneGeometry(150, 60),
-      new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 1 })
-    );
-    backGround.rotation.x = -Math.PI / 2;
-    backGround.position.set(0, -0.02, -25);
-    scene.add(backGround);
+    const swMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.85 });
+    const addSidewalk = (w: number, d: number, x: number, z: number) => {
+      const s = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), swMat);
+      s.position.set(x, 0.1, z);
+      s.receiveShadow = true;
+      scene.add(s);
+    };
+    addSidewalk(180, 5.5, 0, -3.5);
+    addSidewalk(180, 5.5, 0, -37.5);
+    addSidewalk(180, 5.5, 0, 26.5);
 
     const windowMeshes: THREE.Mesh[] = [];
     const lampLights: THREE.PointLight[] = [];
     const steamParticles: THREE.Mesh[] = [];
 
-    buildIndianStreet3D(scene, windowMeshes, lampLights, steamParticles);
+    buildOpenWorldMohalla3D(scene, windowMeshes, lampLights, steamParticles);
 
-    // Moving 3D Auto-Rickshaw
+    // Moving Traffic Vehicles (Auto-Rickshaw + Sedan Car)
     const autoRickshaw = createAutoRickshaw();
-    autoRickshaw.position.set(-45, 0.02, 6.8);
+    autoRickshaw.position.set(-70, 0.02, 6.2);
     scene.add(autoRickshaw);
 
-    // Ambient Mohalla Walkers
+    const trafficCar = createSedanCar(0xef4444);
+    trafficCar.position.set(45.5, 0.02, -60);
+    trafficCar.rotation.y = Math.PI / 2;
+    scene.add(trafficCar);
+
+    // Ambient Walkers
     const walkers = createAmbientWalkers(scene);
 
     // Player 3D Rig
     const gInit = gameRef.current;
-    const initScale = getAgeHeightScale(gInit.age);
-    const playerRig = createCharacterRig({
+    const playerRig = createSculptedCharacter({
       skinTone: gInit.avatar.skinTone,
       hairColor: gInit.avatar.hairColor,
       shirtColor:
@@ -339,15 +319,16 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       pantsColor: gInit.avatar.outfit === 'uniform' ? '#44403c' : '#1e293b',
       glasses: gInit.avatar.glasses,
       beard: gInit.age >= 17 && gInit.avatar.facialHair !== 'none',
-      scale: initScale,
+      scale: getAgeHeightScale(gInit.age),
+      hasBackpack: gInit.age < 19,
     });
-    playerRig.group.position.set(to3DX(posRef.current.x), 0.22, to3DZ(posRef.current.y));
+    playerRig.group.position.set(posRef.current.x, 0.2, posRef.current.y);
     scene.add(playerRig.group);
 
     // Key NPC Rigs
     const npcRigs = new Map<NpcId, CharacterRig>();
     for (const npc of STREET_NPCS) {
-      const rig = createCharacterRig({
+      const rig = createSculptedCharacter({
         skinTone: npc.skinTone,
         hairColor: npc.hairColor,
         shirtColor: npc.shirtColor,
@@ -357,14 +338,14 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         scale: 1.0,
         isFemale: npc.isFemale,
       });
-      rig.group.position.set(to3DX(npc.x), 0.22, to3DZ(npc.y));
+      rig.group.position.set(npc.x, 0.2, npc.z);
       scene.add(rig.group);
       npcRigs.set(npc.id, rig);
     }
 
     // Raycaster + Drag Look
     const raycaster = new THREE.Raycaster();
-    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.22);
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.15);
 
     const onPointerDown = (e: PointerEvent) => {
       if (pausedRef.current) return;
@@ -394,17 +375,18 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       raycaster.setFromCamera(ndc, camera);
       const hit = new THREE.Vector3();
       if (raycaster.ray.intersectPlane(groundPlane, hit)) {
-        const wx = Math.max(55, Math.min(WORLD_WIDTH - 55, toWorldX(hit.x)));
-        const wy = Math.max(SIDEWALK_TOP + 8, Math.min(SIDEWALK_BOTTOM + 65, toWorldY(hit.z)));
+        const wx = Math.max(WORLD_MIN_X, Math.min(WORLD_MAX_X, hit.x));
+        const wz = Math.max(WORLD_MIN_Z, Math.min(WORLD_MAX_Z, hit.z));
         const nearby = getNearestTarget(posRef.current.x, posRef.current.y);
         if (nearby) {
           const tx = nearby.type === 'npc' ? nearby.npc.x : nearby.building.x;
-          if (Math.abs(wx - tx) < 48) {
+          const tz = nearby.type === 'npc' ? nearby.npc.z : nearby.building.z + 5;
+          if (Math.hypot(wx - tx, wz - tz) < 4.5) {
             onInteractRef.current(nearby);
             return;
           }
         }
-        targetClickRef.current = { x: wx, y: wy };
+        targetClickRef.current = { x: wx, y: wz };
       }
     };
 
@@ -431,7 +413,8 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     const camPos = new THREE.Vector3();
     const lookTarget = new THREE.Vector3();
     const projVec = new THREE.Vector3();
-    let autoX = -45;
+    let autoX = -75;
+    let carZ = -65;
 
     const animate = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -447,6 +430,10 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         applyTimeLighting(scene, hemiLight, sunLight, windowMeshes, lampLights, g.timeOfDay);
       }
 
+      if (accidentCooldownRef.current > 0) {
+        accidentCooldownRef.current -= dt;
+      }
+
       // Chai Steam
       for (let i = 0; i < steamParticles.length; i++) {
         const p = steamParticles[i];
@@ -454,32 +441,56 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         p.scale.setScalar(0.7 + ((now * 0.001 + i * 0.33) % 1) * 0.8);
       }
 
-      // Moving Auto-Rickshaw
-      autoX += dt * 7.5;
-      if (autoX > 65) autoX = -65;
-      autoRickshaw.position.x = autoX;
+      // Moving Traffic (pause when modals open)
+      if (!pausedRef.current) {
+        autoX += dt * 8.5;
+        if (autoX > 88) autoX = -88;
+        autoRickshaw.position.x = autoX;
+
+        carZ += dt * 11.5;
+        if (carZ > 75) carZ = -75;
+        trafficCar.position.z = carZ;
+
+        // Traffic Accident Collision Check!
+        if (accidentCooldownRef.current <= 0) {
+          const hitAuto = Math.hypot(pos.x - autoX, pos.y - 6.2) < 1.85;
+          const hitCar = Math.hypot(pos.x - 45.5, pos.y - carZ) < 2.1;
+          if (hitAuto || hitCar) {
+            accidentCooldownRef.current = 5.0;
+            targetClickRef.current = null;
+            sound.playBatHit(false);
+            const bill = g.age < 16 ? 850 : g.age < 24 ? 1800 : 3200;
+            onAccidentRef.current(bill);
+          }
+        }
+      }
 
       // Ambient Walkers
       for (const w of walkers) {
-        w.x += w.dir * w.speed * dt;
-        if (w.x > w.maxX) {
-          w.x = w.maxX;
+        w.x += w.axis === 'x' ? w.dir * w.speed * dt : 0;
+        w.z += w.axis === 'z' ? w.dir * w.speed * dt : 0;
+        const val = w.axis === 'x' ? w.x : w.z;
+        if (val > w.max) {
+          if (w.axis === 'x') w.x = w.max;
+          else w.z = w.max;
           w.dir = -1;
-        } else if (w.x < w.minX) {
-          w.x = w.minX;
+        } else if (val < w.min) {
+          if (w.axis === 'x') w.x = w.min;
+          else w.z = w.min;
           w.dir = 1;
         }
         w.phase += dt * 8;
         const sw = Math.sin(w.phase) * 0.5;
-        w.rig.group.position.set(w.x, 0.22, w.z);
-        w.rig.group.rotation.y = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        w.rig.group.position.set(w.x, 0.2, w.z);
+        w.rig.group.rotation.y =
+          w.axis === 'x' ? (w.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : w.dir > 0 ? 0 : Math.PI;
         w.rig.leftLeg.rotation.x = sw;
         w.rig.rightLeg.rotation.x = -sw;
         w.rig.leftArm.rotation.x = -sw * 0.7;
         w.rig.rightArm.rotation.x = sw * 0.7;
       }
 
-      // Player Movement (Camera-relative in 1st-Person POV & 3rd-Person!)
+      // Player Movement (meters/sec)
       let forwardInput = 0;
       let strafeInput = 0;
       if (!pausedRef.current) {
@@ -499,62 +510,58 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         }
       }
 
-      let moveWorldX = 0;
-      let moveWorldZ = 0;
+      let moveX = 0;
+      let moveZ = 0;
       if (forwardInput !== 0 || strafeInput !== 0) {
         targetClickRef.current = null;
         const sinY = Math.sin(yawRef.current);
         const cosY = Math.cos(yawRef.current);
-        // Forward vector in 3D is (sinY, cosY) when looking along yaw
-        moveWorldX = sinY * forwardInput + cosY * strafeInput;
-        moveWorldZ = cosY * forwardInput - sinY * strafeInput;
+        moveX = sinY * forwardInput + cosY * strafeInput;
+        moveZ = cosY * forwardInput - sinY * strafeInput;
       } else if (targetClickRef.current && !pausedRef.current) {
         const tx = targetClickRef.current.x - pos.x;
-        const ty = targetClickRef.current.y - pos.y;
-        const dist = Math.hypot(tx, ty);
-        if (dist > 6) {
-          moveWorldX = (tx / dist) * SCALE_X * 20;
-          moveWorldZ = (ty / dist) * SCALE_Z * 12;
+        const tz = targetClickRef.current.y - pos.y;
+        const dist = Math.hypot(tx, tz);
+        if (dist > 0.4) {
+          moveX = tx / dist;
+          moveZ = tz / dist;
         } else {
           targetClickRef.current = null;
         }
       }
 
       const hasCycle = (g.ownedItems ?? []).includes('hero_cycle');
-      const speed = hasCycle ? 280 : 225;
-      const isMoving = Math.abs(moveWorldX) > 0.02 || Math.abs(moveWorldZ) > 0.02;
+      const speed = hasCycle ? 12.5 : 9.2;
+      const isMoving = Math.abs(moveX) > 0.02 || Math.abs(moveZ) > 0.02;
 
       if (isMoving) {
-        const len = Math.hypot(moveWorldX, moveWorldZ) || 1;
-        const nx = moveWorldX / len;
-        const nz = moveWorldZ / len;
-        pos.x = Math.max(55, Math.min(WORLD_WIDTH - 55, pos.x + nx * speed * dt));
-        pos.y = Math.max(
-          SIDEWALK_TOP + 8,
-          Math.min(SIDEWALK_BOTTOM + 75, pos.y + nz * speed * 0.72 * dt)
-        );
-        if (nx < -0.1) pos.facing = 'left';
-        else if (nx > 0.1) pos.facing = 'right';
+        const len = Math.hypot(moveX, moveZ) || 1;
+        const nx = moveX / len;
+        const nz = moveZ / len;
+        pos.x = Math.max(WORLD_MIN_X, Math.min(WORLD_MAX_X, pos.x + nx * speed * dt));
+        pos.y = Math.max(WORLD_MIN_Z, Math.min(WORLD_MAX_Z, pos.y + nz * speed * dt));
         walkPhaseRef.current += dt * 11;
 
         stepCooldownRef.current -= dt;
         if (stepCooldownRef.current <= 0) {
-          stepCooldownRef.current = 0.32;
+          stepCooldownRef.current = 0.3;
           sound.playStep();
         }
       } else {
         walkPhaseRef.current = 0;
       }
 
-      const px3 = to3DX(pos.x);
-      const pz3 = to3DZ(pos.y);
-      const groundY = pos.y < 332 || pos.y > 450 ? 0.22 : 0.02;
-      playerRig.group.position.set(px3, groundY, pz3);
+      const onSidewalk =
+        (pos.y > -6.3 && pos.y < -0.7) ||
+        (pos.y > -40.3 && pos.y < -34.7) ||
+        (pos.y > 23.7 && pos.y < 29.3);
+      const groundY = onSidewalk ? 0.2 : 0.02;
+      playerRig.group.position.set(pos.x, groundY, pos.y);
 
       const isPov = cameraModeRef.current === 'pov';
       playerRig.group.visible = !isPov;
       if (!isPov && isMoving) {
-        playerRig.group.rotation.y = Math.atan2(moveWorldX, moveWorldZ);
+        playerRig.group.rotation.y = Math.atan2(moveX, moveZ);
       }
 
       const swing = Math.sin(walkPhaseRef.current) * 0.6;
@@ -569,50 +576,47 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         const visible = !npc.isVisible || npc.isVisible(g);
         rig.group.visible = visible;
         if (visible) {
-          rig.group.position.y = 0.22 + Math.sin(now * 0.003 + npc.x) * 0.025;
-          rig.group.lookAt(px3, 0.22, pz3);
+          rig.group.position.y = 0.2 + Math.sin(now * 0.003 + npc.x) * 0.02;
+          rig.group.lookAt(pos.x, 0.2, pos.y);
         }
       }
 
-      // === CAMERA UPDATE (1st-Person POV vs 3rd-Person) ===
       const sinY = Math.sin(yawRef.current);
       const cosY = Math.cos(yawRef.current);
       if (isPov) {
         const headBob = isMoving ? Math.sin(walkPhaseRef.current * 2) * 0.035 : 0;
         const eyeY = groundY + 1.66 * playerScale + headBob;
-        camera.position.set(px3, eyeY, pz3);
+        camera.position.set(pos.x, eyeY, pos.y);
         lookTarget.set(
-          px3 + sinY * 10,
+          pos.x + sinY * 10,
           eyeY + Math.sin(pitchRef.current) * 10,
-          pz3 + cosY * 10
+          pos.y + cosY * 10
         );
         camera.lookAt(lookTarget);
       } else {
-        const camDist = 8.5;
+        const camDist = 8.2;
         camPos.set(
-          px3 - sinY * camDist,
-          groundY + 3.8 * playerScale - pitchRef.current * 2.5,
-          pz3 - cosY * camDist
+          pos.x - sinY * camDist,
+          groundY + 3.6 * playerScale - pitchRef.current * 2.5,
+          pos.y - cosY * camDist
         );
         camera.position.lerp(camPos, 0.16);
-        lookTarget.set(px3 + sinY * 2, groundY + 1.5 * playerScale, pz3 + cosY * 2);
+        lookTarget.set(pos.x + sinY * 2, groundY + 1.45 * playerScale, pos.y + cosY * 2);
         camera.lookAt(lookTarget);
       }
 
-      sunLight.position.set(px3 + 18, 30, 16);
-      sunLight.target.position.set(px3, 0, 0);
+      sunLight.position.set(pos.x + 18, 34, pos.y + 16);
+      sunLight.target.position.set(pos.x, 0, pos.y);
       sunLight.target.updateMatrixWorld();
 
       renderer.render(scene, camera);
 
-      // Position commit throttled
       commitTimer += dt;
       if (commitTimer > 0.7 && isMoving) {
         commitTimer = 0;
         onPositionCommitRef.current({ ...pos });
       }
 
-      // Nearby target check (only triggers React state when target actually changes!)
       const nearby = getNearestTarget(pos.x, pos.y);
       const nearbyKey =
         nearby?.type === 'npc'
@@ -625,7 +629,16 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         onNearbyChangeRef.current(nearby);
       }
 
-      // Zero-React-re-render DOM projection for NPC labels & prompt!
+      // Update Mini-Map Radar Player Dot directly via DOM
+      const rEl = radarPlayerRef.current;
+      if (rEl) {
+        const rx = ((pos.x - WORLD_MIN_X) / (WORLD_MAX_X - WORLD_MIN_X)) * 100;
+        const rz = ((pos.y - WORLD_MIN_Z) / (WORLD_MAX_Z - WORLD_MIN_Z)) * 100;
+        rEl.style.left = `${rx}%`;
+        rEl.style.top = `${rz}%`;
+      }
+
+      // Direct-DOM NPC Labels
       const cw = renderer.domElement.clientWidth;
       const ch = renderer.domElement.clientHeight;
       for (const npc of STREET_NPCS) {
@@ -635,7 +648,7 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
           el.style.display = 'none';
           continue;
         }
-        projVec.set(to3DX(npc.x), 2.35, to3DZ(npc.y)).project(camera);
+        projVec.set(npc.x, 2.3, npc.z).project(camera);
         if (projVec.z > 1 || projVec.z < -1) {
           el.style.display = 'none';
           continue;
@@ -656,9 +669,9 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       const pEl = promptRef.current;
       if (pEl) {
         if (nearby && !pausedRef.current) {
-          const tx = nearby.type === 'npc' ? to3DX(nearby.npc.x) : to3DX(nearby.building.x);
-          const tz = nearby.type === 'npc' ? to3DZ(nearby.npc.y) : -5.5;
-          const ty = nearby.type === 'npc' ? 2.85 : 3.8;
+          const tx = nearby.type === 'npc' ? nearby.npc.x : nearby.building.x;
+          const tz = nearby.type === 'npc' ? nearby.npc.z : nearby.building.z + 4;
+          const ty = nearby.type === 'npc' ? 2.85 : 3.6;
           projVec.set(tx, ty, tz).project(camera);
           if (projVec.z <= 1 && projVec.z >= -1) {
             const sx = ((projVec.x + 1) / 2) * cw;
@@ -696,7 +709,45 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     <div className="relative w-full h-full overflow-hidden bg-stone-950 select-none touch-none">
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing touch-none" />
 
-      {/* Direct-DOM Projected Labels (Zero React Re-render Lag) */}
+      {/* GTA-Style Corner Mini-Map Radar (Desktop / Tablet) */}
+      <div className="hidden sm:block absolute bottom-4 right-4 z-20 w-36 h-32 rounded-2xl bg-stone-950/85 backdrop-blur-md border-2 border-stone-700/90 shadow-2xl overflow-hidden pointer-events-none">
+        {/* Mini Road Lines */}
+        <div className="absolute inset-x-0 top-[53%] h-1.5 bg-stone-700/80" />
+        <div className="absolute inset-x-0 top-[28%] h-1 bg-stone-700/70" />
+        <div className="absolute inset-x-0 top-[74%] h-1 bg-stone-700/70" />
+        <div className="absolute inset-y-0 left-[75%] w-1.5 bg-stone-700/80" />
+        <div className="absolute inset-y-0 left-[27%] w-1 bg-stone-700/70" />
+
+        {/* Building Blips */}
+        {STREET_BUILDINGS.map((b) => {
+          const bx = ((b.x - WORLD_MIN_X) / (WORLD_MAX_X - WORLD_MIN_X)) * 100;
+          const bz = ((b.z - WORLD_MIN_Z) / (WORLD_MAX_Z - WORLD_MIN_Z)) * 100;
+          return (
+            <span
+              key={b.id}
+              style={{ left: `${bx}%`, top: `${bz}%` }}
+              className={`absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded text-[8px] font-black flex items-center justify-center ${
+                b.id === 'hospital'
+                  ? 'bg-rose-500 text-white'
+                  : b.id === 'home'
+                    ? 'bg-amber-400 text-stone-950'
+                    : 'bg-stone-800 text-stone-200 border border-stone-600'
+              }`}
+            >
+              {b.mapCode}
+            </span>
+          );
+        })}
+
+        {/* Player Dot */}
+        <div
+          ref={radarPlayerRef}
+          style={{ left: '20%', top: '48%' }}
+          className="absolute -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-emerald-400 border border-white shadow"
+        />
+      </div>
+
+      {/* Direct-DOM Projected Labels */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {STREET_NPCS.map((npc) => (
           <div
@@ -730,7 +781,7 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
   );
 };
 
-function createCharacterRig(opts: {
+function createSculptedCharacter(opts: {
   skinTone: string;
   hairColor: string;
   shirtColor: string;
@@ -739,91 +790,114 @@ function createCharacterRig(opts: {
   beard: boolean;
   scale: number;
   isFemale?: boolean;
+  hasBackpack?: boolean;
 }): CharacterRig {
   const group = new THREE.Group();
   group.scale.setScalar(opts.scale);
 
-  const legGeo = new THREE.BoxGeometry(0.24, 0.72, 0.24);
-  const legMat = new THREE.MeshStandardMaterial({ color: opts.pantsColor, roughness: 0.8 });
-  const leftLeg = new THREE.Mesh(legGeo, legMat);
-  leftLeg.position.set(-0.16, 0.36, 0);
-  leftLeg.castShadow = true;
-  const rightLeg = new THREE.Mesh(legGeo, legMat);
-  rightLeg.position.set(0.16, 0.36, 0);
-  rightLeg.castShadow = true;
-  group.add(leftLeg, rightLeg);
+  const skinMat = new THREE.MeshStandardMaterial({ color: opts.skinTone, roughness: 0.65 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: opts.pantsColor, roughness: 0.85 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: opts.shirtColor, roughness: 0.75 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
 
-  const torso = new THREE.Mesh(
-    new THREE.BoxGeometry(0.58, 0.75, 0.32),
-    new THREE.MeshStandardMaterial({ color: opts.shirtColor, roughness: 0.75 })
-  );
-  torso.position.set(0, 1.08, 0);
+  // Legs with pivot at hip
+  const makeLeg = (x: number) => {
+    const legGroup = new THREE.Group();
+    legGroup.position.set(x, 0.74, 0);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.72, 8), pantsMat);
+    thigh.position.set(0, -0.36, 0);
+    thigh.castShadow = true;
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.28), shoeMat);
+    shoe.position.set(0, -0.69, 0.05);
+    legGroup.add(thigh, shoe);
+    group.add(legGroup);
+    return legGroup;
+  };
+  const leftLeg = makeLeg(-0.14);
+  const rightLeg = makeLeg(0.14);
+
+  // Torso + Shoulders + Neck
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.72, 10), shirtMat);
+  torso.position.set(0, 1.1, 0);
+  torso.scale.set(1.15, 1, 0.72);
   torso.castShadow = true;
   group.add(torso);
 
-  const armGeo = new THREE.BoxGeometry(0.18, 0.64, 0.18);
-  const armMat = new THREE.MeshStandardMaterial({ color: opts.skinTone, roughness: 0.7 });
-  const leftArm = new THREE.Mesh(armGeo, armMat);
-  leftArm.position.set(-0.4, 1.08, 0);
-  leftArm.castShadow = true;
-  const rightArm = new THREE.Mesh(armGeo, armMat);
-  rightArm.position.set(0.4, 1.08, 0);
-  rightArm.castShadow = true;
-  group.add(leftArm, rightArm);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.16, 8), skinMat);
+  neck.position.set(0, 1.5, 0);
+  group.add(neck);
 
-  const head = new THREE.Mesh(
-    new THREE.BoxGeometry(0.44, 0.44, 0.44),
-    new THREE.MeshStandardMaterial({ color: opts.skinTone, roughness: 0.65 })
-  );
-  head.position.set(0, 1.7, 0);
+  if (opts.hasBackpack) {
+    const bag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.44, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.8 })
+    );
+    bag.position.set(0, 1.14, -0.22);
+    group.add(bag);
+  }
+
+  // Arms with pivot at shoulder
+  const makeArm = (x: number) => {
+    const armGroup = new THREE.Group();
+    armGroup.position.set(x, 1.4, 0);
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.24, 8), shirtMat);
+    sleeve.position.set(0, -0.1, 0);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8), skinMat);
+    forearm.position.set(0, -0.4, 0);
+    forearm.castShadow = true;
+    armGroup.add(sleeve, forearm);
+    group.add(armGroup);
+    return armGroup;
+  };
+  const leftArm = makeArm(-0.32);
+  const rightArm = makeArm(0.32);
+
+  // Rounded Head
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), skinMat);
+  head.position.set(0, 1.72, 0);
+  head.scale.set(0.92, 1.05, 0.96);
   head.castShadow = true;
   group.add(head);
 
-  const hair = new THREE.Mesh(
-    new THREE.BoxGeometry(0.47, 0.16, 0.47),
-    new THREE.MeshStandardMaterial({ color: opts.hairColor, roughness: 0.9 })
-  );
-  hair.position.set(0, 1.9, 0);
+  const hairMat = new THREE.MeshStandardMaterial({ color: opts.hairColor, roughness: 0.9 });
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.225, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
+  hair.position.set(0, 1.75, -0.01);
   group.add(hair);
 
   if (opts.isFemale) {
-    const hairBack = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.44, 0.14),
-      new THREE.MeshStandardMaterial({ color: opts.hairColor, roughness: 0.9 })
-    );
-    hairBack.position.set(0, 1.66, -0.2);
-    group.add(hairBack);
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), hairMat);
+    bun.position.set(0, 1.72, -0.22);
+    group.add(bun);
 
-    // Saree pallu diagonal sash
     const pallu = new THREE.Mesh(
-      new THREE.BoxGeometry(0.6, 0.78, 0.35),
+      new THREE.BoxGeometry(0.48, 0.72, 0.3),
       new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.8 })
     );
-    pallu.scale.set(0.35, 1, 1);
-    pallu.position.set(0.14, 1.08, 0);
+    pallu.scale.set(0.32, 1, 1);
+    pallu.position.set(0.12, 1.1, 0);
     group.add(pallu);
   }
 
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1c1917 });
-  const lEye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.04), eyeMat);
-  lEye.position.set(-0.1, 1.72, 0.22);
-  const rEye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.04), eyeMat);
-  rEye.position.set(0.1, 1.72, 0.22);
+  const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat);
+  lEye.position.set(-0.08, 1.74, 0.19);
+  const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat);
+  rEye.position.set(0.08, 1.74, 0.19);
   group.add(lEye, rEye);
 
   if (opts.glasses) {
     const gMat = new THREE.MeshBasicMaterial({ color: 0x18181b });
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.03, 0.04), gMat);
-    bridge.position.set(0, 1.73, 0.24);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.025, 0.03), gMat);
+    bridge.position.set(0, 1.75, 0.21);
     group.add(bridge);
   }
 
   if (opts.beard) {
     const beard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 0.14, 0.45),
-      new THREE.MeshStandardMaterial({ color: opts.hairColor, roughness: 0.9 })
+      new THREE.SphereGeometry(0.19, 8, 6, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45),
+      hairMat
     );
-    beard.position.set(0, 1.54, 0.01);
+    beard.position.set(0, 1.66, 0.03);
     group.add(beard);
   }
 
@@ -836,38 +910,66 @@ function createAutoRickshaw(): THREE.Group {
   const green = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.6 });
   const black = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.85, 1.35), green);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.9, 1.4), green);
   base.position.set(0, 0.65, 0);
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 1.3), yellow);
-  hood.position.set(-0.1, 1.48, 0);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.95, 1.35), yellow);
+  hood.position.set(-0.1, 1.5, 0);
   const frontGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(0.12, 0.7, 1.1),
+    new THREE.BoxGeometry(0.12, 0.72, 1.15),
     new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.7 })
   );
-  frontGlass.position.set(1.15, 1.42, 0);
+  frontGlass.position.set(1.2, 1.45, 0);
 
   const w1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.2, 10), black);
   w1.rotation.x = Math.PI / 2;
-  w1.position.set(-0.9, 0.28, 0.65);
+  w1.position.set(-0.9, 0.28, 0.68);
   const w2 = w1.clone();
-  w2.position.set(-0.9, 0.28, -0.65);
+  w2.position.set(-0.9, 0.28, -0.68);
   const w3 = w1.clone();
-  w3.position.set(1.0, 0.28, 0);
+  w3.position.set(1.05, 0.28, 0);
 
   auto.add(base, hood, frontGlass, w1, w2, w3);
   return auto;
 }
 
+function createSedanCar(colorHex: number): THREE.Group {
+  const car = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(3.8, 0.85, 1.75),
+    new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45 })
+  );
+  body.position.set(0, 0.6, 0);
+  const cabin = new THREE.Mesh(
+    new THREE.BoxGeometry(2.1, 0.68, 1.5),
+    new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45 })
+  );
+  cabin.position.set(-0.1, 1.32, 0);
+  car.add(body, cabin);
+  return car;
+}
+
 function createAmbientWalkers(scene: THREE.Scene): AmbientWalker[] {
-  const specs = [
-    { x: -35, z: -2.2, dir: 1, speed: 1.4, shirt: '#db2777', skin: '#c68b65', female: true },
-    { x: 10, z: -3.2, dir: -1, speed: 1.2, shirt: '#0284c7', skin: '#d9a07e', female: false },
-    { x: 28, z: -2.5, dir: 1, speed: 1.6, shirt: '#eab308', skin: '#9c6343', female: false },
-    { x: -12, z: 13.4, dir: 1, speed: 1.1, shirt: '#16a34a', skin: '#e0ac8b', female: true },
+  const specs: Array<{
+    x: number;
+    z: number;
+    axis: 'x' | 'z';
+    dir: number;
+    speed: number;
+    min: number;
+    max: number;
+    shirt: string;
+    skin: string;
+    female: boolean;
+  }> = [
+    { x: -35, z: -2.2, axis: 'x', dir: 1, speed: 1.5, min: -70, max: 70, shirt: '#db2777', skin: '#c68b65', female: true },
+    { x: 10, z: -3.4, axis: 'x', dir: -1, speed: 1.3, min: -70, max: 70, shirt: '#0284c7', skin: '#d9a07e', female: false },
+    { x: 28, z: -36.5, axis: 'x', dir: 1, speed: 1.6, min: -60, max: 70, shirt: '#eab308', skin: '#9c6343', female: false },
+    { x: -12, z: 26.5, axis: 'x', dir: 1, speed: 1.2, min: -70, max: 70, shirt: '#16a34a', skin: '#e0ac8b', female: true },
+    { x: 37.5, z: -15, axis: 'z', dir: 1, speed: 1.4, min: -55, max: 55, shirt: '#7c3aed', skin: '#c68b65', female: false },
   ];
 
   return specs.map((sp) => {
-    const rig = createCharacterRig({
+    const rig = createSculptedCharacter({
       skinTone: sp.skin,
       hairColor: '#1c1917',
       shirtColor: sp.shirt,
@@ -882,16 +984,17 @@ function createAmbientWalkers(scene: THREE.Scene): AmbientWalker[] {
       rig,
       x: sp.x,
       z: sp.z,
+      axis: sp.axis,
       dir: sp.dir,
       speed: sp.speed,
-      minX: -52,
-      maxX: 52,
+      min: sp.min,
+      max: sp.max,
       phase: Math.random() * 6,
     };
   });
 }
 
-function buildIndianStreet3D(
+function buildOpenWorldMohalla3D(
   scene: THREE.Scene,
   windowMeshes: THREE.Mesh[],
   lampLights: THREE.PointLight[],
@@ -937,122 +1040,113 @@ function buildIndianStreet3D(
     scene.add(sign);
   };
 
-  // 1. Apna Ghar
-  const homeX = to3DX(210);
-  addBox(10, 6.2, 6, 0xfef3c7, homeX, 3.1, -10.5);
-  addBox(10.5, 0.4, 6.5, 0xb45309, homeX, 6.4, -10.5);
-  addBox(6, 0.25, 1.6, 0x78350f, homeX, 3.1, -6.8);
-  addBox(1.8, 3.0, 0.2, 0x7c2d12, homeX, 1.6, -7.45);
-  addSign('अपना घर • APNA GHAR', 'MISHRA NIWAS', '#7c2d12', '#fef3c7', homeX, 5.2, -7.38, 4.8, 1.3);
+  // 1. Apna Ghar (-56, -10)
+  addBox(11, 6.4, 6.5, 0xfef3c7, -56, 3.2, -10.5);
+  addBox(11.5, 0.4, 7, 0xb45309, -56, 6.6, -10.5);
+  addBox(6.5, 0.25, 1.6, 0x78350f, -56, 3.2, -6.5);
+  addBox(1.8, 3.0, 0.2, 0x7c2d12, -56, 1.6, -7.2);
+  addSign('अपना घर • APNA GHAR', 'MISHRA NIWAS', '#7c2d12', '#fef3c7', -56, 5.2, -7.15, 5.0, 1.3);
   const hw = new THREE.Mesh(
     new THREE.BoxGeometry(1.6, 1.4, 0.2),
     new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x000000 })
   );
-  hw.position.set(homeX - 2.8, 2.2, -7.45);
+  hw.position.set(-59, 2.2, -7.2);
   scene.add(hw);
   windowMeshes.push(hw);
-  // Papa's Scooter + Red Postbox nearby
-  addBox(1.4, 0.5, 0.55, 0x047857, homeX + 3.4, 0.65, -6.6);
-  addBox(0.25, 0.8, 0.4, 0x047857, homeX + 2.85, 1.1, -6.6);
-  addBox(0.55, 1.4, 0.55, 0xdc2626, homeX - 5.2, 0.8, -5.8); // Indian Red Postbox
+  addBox(1.4, 0.5, 0.55, 0x047857, -52.5, 0.65, -6.2); // Scooter
+  addBox(0.55, 1.4, 0.55, 0xdc2626, -61.5, 0.8, -5.8); // Red Postbox
 
-  // 2. Sharma-ji Ka Ghar
-  const sharmaX = to3DX(580);
-  addBox(9.5, 6.8, 6, 0xe0f2fe, sharmaX, 3.4, -10.5);
-  addBox(10, 0.4, 6.5, 0x0369a1, sharmaX, 7.0, -10.5);
-  addSign('SHARMA VILLA', '99%ile CLUB', '#0369a1', '#ffffff', sharmaX, 5.5, -7.38, 4.6, 1.3);
-  addBox(1.4, 0.7, 0.5, 0xf8fafc, sharmaX - 2.6, 4.8, -7.3);
-  addBox(1.6, 3.1, 0.2, 0x1e293b, sharmaX, 1.65, -7.45);
-  addBox(3.4, 0.8, 1.6, 0x1d4ed8, sharmaX - 2.4, 0.6, -5.8);
-  addBox(1.8, 0.6, 1.4, 0x1e40af, sharmaX - 2.4, 1.25, -5.8);
+  // 2. Sharma-ji Ka Ghar (-28, -10)
+  addBox(10, 7.0, 6.5, 0xe0f2fe, -28, 3.5, -10.5);
+  addBox(10.5, 0.4, 7, 0x0369a1, -28, 7.2, -10.5);
+  addSign('SHARMA VILLA', '99%ile CLUB', '#0369a1', '#ffffff', -28, 5.5, -7.15, 4.8, 1.3);
+  const parkedCar = createSedanCar(0x1d4ed8);
+  parkedCar.position.set(-28, 0.02, -5.5);
+  scene.add(parkedCar);
 
-  // 3. Gali Cricket Pitch
-  const pitchX = to3DX(960);
-  addBox(9.5, 3.4, 0.6, 0xd6d3d1, pitchX, 1.7, -8.5);
-  addSign('GALI CRICKET PITCH', 'WINDOW BREAK = ₹50 FINE', '#3f3f46', '#fde047', pitchX, 2.7, -8.15, 4.4, 1.0);
+  // 3. Gali Cricket Pitch (0, -9)
+  addBox(10, 3.5, 0.6, 0xd6d3d1, 0, 1.75, -9);
+  addSign('GALI CRICKET PITCH', 'WINDOW BREAK = ₹50 FINE', '#3f3f46', '#fde047', 0, 2.7, -8.65, 4.6, 1.0);
   for (let s = -0.35; s <= 0.35; s += 0.35) {
-    addBox(0.08, 1.3, 0.08, 0xffffff, pitchX + s, 0.85, -7.9);
+    addBox(0.08, 1.3, 0.08, 0xffffff, s, 0.85, -8.1);
   }
-  addBox(0.85, 0.06, 0.08, 0xffffff, pitchX, 1.52, -7.9);
+  addBox(0.85, 0.06, 0.08, 0xffffff, 0, 1.52, -8.1);
 
-  // 4. Raju Chai Tapri + Plastic Stools + Sheru the Dog
-  const tapriX = to3DX(1320);
-  addBox(6.8, 0.22, 4.2, 0xb45309, tapriX, 3.5, -9.2);
-  addBox(6.2, 1.2, 2.2, 0xd97706, tapriX, 0.7, -8.8);
-  addBox(0.25, 3.4, 0.25, 0x78350f, tapriX - 3, 1.7, -7.6);
-  addBox(0.25, 3.4, 0.25, 0x78350f, tapriX + 3, 1.7, -7.6);
-  addSign('राजू चाय टपरी • CHAI', 'ADRAK CHAI ₹10', '#92400e', '#fef08a', tapriX, 4.1, -7.1, 4.8, 1.2);
-  addBox(0.45, 0.4, 0.45, 0xd6d3d1, tapriX, 1.5, -8.5);
-  // Plastic Red Stools
-  addBox(0.55, 0.45, 0.55, 0xef4444, tapriX - 1.6, 0.42, -6.5);
-  addBox(0.55, 0.45, 0.55, 0x3b82f6, tapriX + 1.6, 0.42, -6.5);
-  // Sheru the Street Dog
-  addBox(0.75, 0.45, 0.35, 0xd97706, tapriX + 3.2, 0.45, -6.2);
-  addBox(0.32, 0.32, 0.32, 0xb45309, tapriX + 3.55, 0.7, -6.2);
-
+  // 4. Raju Chai Tapri (24, -9)
+  addBox(6.8, 0.22, 4.2, 0xb45309, 24, 3.5, -9.2);
+  addBox(6.2, 1.2, 2.2, 0xd97706, 24, 0.7, -8.8);
+  addSign('राजू चाय टपरी • CHAI', 'ADRAK CHAI ₹10', '#92400e', '#fef08a', 24, 4.1, -7.1, 4.8, 1.2);
+  addBox(0.55, 0.45, 0.55, 0xef4444, 22.4, 0.42, -6.5);
+  addBox(0.55, 0.45, 0.55, 0x3b82f6, 25.6, 0.42, -6.5);
   for (let i = 0; i < 3; i++) {
     const sp = new THREE.Mesh(
       new THREE.SphereGeometry(0.16, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 })
     );
-    sp.position.set(tapriX + (i - 1) * 0.12, 1.8 + i * 0.3, -8.5);
+    sp.position.set(24 + (i - 1) * 0.12, 1.8 + i * 0.3, -8.5);
     scene.add(sp);
     steamParticles.push(sp);
   }
 
-  // 5. Gupta Kirana & Cyber Cafe
-  const kiranaX = to3DX(1680);
-  addBox(8.5, 5.2, 5.5, 0xfef08a, kiranaX, 2.6, -10.2);
-  addBox(8.8, 0.9, 1.4, 0xdc2626, kiranaX, 4.4, -7.0);
-  addSign('गुप्ता किराना & CYBER CAFE', 'HISAAB • MARKET • JOBS', '#b91c1c', '#ffffff', kiranaX, 5.7, -7.35, 5.6, 1.4);
+  // 5. Gupta Kirana & Cyber Cafe (62, -10)
+  addBox(9.5, 5.6, 6, 0xfef08a, 62, 2.8, -10.5);
+  addBox(9.8, 0.9, 1.5, 0xdc2626, 62, 4.6, -7.0);
+  addSign('गुप्ता किराना & CYBER CAFE', 'HISAAB • MARKET • JOBS', '#b91c1c', '#ffffff', 62, 5.9, -7.35, 5.8, 1.4);
 
-  // 6. School / Coaching / Metro Gate
-  const gateX = to3DX(2080);
-  addBox(9.5, 6.2, 5.5, 0x991b1b, gateX, 3.1, -10.5);
-  addBox(2.8, 3.4, 0.3, 0x0c0a09, gateX, 1.8, -7.65);
-  addSign('VIDYALAYA / METRO GATE', 'STUDY • WORK • GRIND', '#1e293b', '#38bdf8', gateX, 5.3, -7.6, 5.6, 1.4);
+  // 6. School / Coaching / Metro Gate (-18, -44)
+  addBox(12, 6.8, 6, 0x991b1b, -18, 3.4, -44.5);
+  addBox(3.2, 3.6, 0.3, 0x0c0a09, -18, 1.9, -41.4);
+  addSign('VIDYALAYA / METRO GATE', 'STUDY • WORK • GRIND', '#1e293b', '#38bdf8', -18, 5.6, -41.3, 6.0, 1.5);
 
-  // Streetlamps + Overhead Electric Wires
-  for (let lx = -54; lx <= 54; lx += 18) {
-    addBox(0.22, 5.6, 0.22, 0x44403c, lx, 2.8, -0.6);
-    addBox(1.1, 0.15, 0.2, 0x44403c, lx + 0.5, 5.5, -0.6);
-    const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 8, 8),
-      new THREE.MeshBasicMaterial({ color: 0xfde047 })
-    );
-    bulb.position.set(lx + 0.95, 5.35, -0.6);
-    scene.add(bulb);
+  // 7. City Civil Hospital (64, -44) with Red Cross + Ambulance!
+  addBox(14, 8.2, 7.5, 0xf8fafc, 64, 4.1, -44.5);
+  addBox(14.5, 0.5, 8, 0x0284c7, 64, 8.4, -44.5);
+  addSign('CITY CIVIL HOSPITAL', '24x7 EMERGENCY • +', '#ffffff', '#dc2626', 64, 6.2, -40.6, 6.4, 1.6);
+  // Red Cross on Hospital Roof
+  addBox(2.4, 0.65, 0.4, 0xdc2626, 64, 9.6, -41.0);
+  addBox(0.65, 2.4, 0.4, 0xdc2626, 64, 9.6, -41.0);
+  // Ambulance parked outside
+  const amb = createSedanCar(0xffffff);
+  amb.position.set(54, 0.02, -39);
+  scene.add(amb);
 
-    const pt = new THREE.PointLight(0xfde047, 0, 18);
-    pt.position.set(lx + 0.95, 5.0, -0.6);
-    scene.add(pt);
-    lampLights.push(pt);
+  // Background City Apartment Blocks (GTA Skyline Feel)
+  const blockColors = [0xd6d3d1, 0xfde68a, 0xbae6fd, 0xfecdd3];
+  for (let bx = -78; bx <= 78; bx += 26) {
+    addBox(12, 11 + ((Math.abs(bx) * 3) % 7), 10, blockColors[Math.abs(bx) % 4], bx, 6, -62, false);
+    addBox(11, 9 + ((Math.abs(bx) * 5) % 6), 9, blockColors[(Math.abs(bx) + 1) % 4], bx + 8, 5, 48, false);
+  }
 
-    if (lx < 54) {
-      const wire = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.025, 0.025, 18, 4),
-        new THREE.MeshBasicMaterial({ color: 0x18181b })
+  // Streetlamps along Main Avenue & North Avenue
+  for (let lx = -72; lx <= 72; lx += 24) {
+    for (const lz of [-0.6, -34.5]) {
+      addBox(0.22, 5.6, 0.22, 0x44403c, lx, 2.8, lz);
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfde047 })
       );
-      wire.rotation.z = Math.PI / 2;
-      wire.position.set(lx + 9, 5.4, -0.6);
-      scene.add(wire);
+      bulb.position.set(lx + 0.6, 5.4, lz);
+      scene.add(bulb);
+
+      const pt = new THREE.PointLight(0xfde047, 0, 20);
+      pt.position.set(lx + 0.6, 5.0, lz);
+      scene.add(pt);
+      lampLights.push(pt);
     }
   }
 
-  for (let tx = -42; tx <= 48; tx += 22) {
-    addBox(0.55, 2.8, 0.55, 0x573b26, tx, 1.4, -14.5);
-    const crown = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(2.2, 0),
-      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 })
-    );
-    crown.position.set(tx, 3.8, -14.5);
-    crown.castShadow = true;
-    scene.add(crown);
+  // Trees across the city
+  for (let tx = -75; tx <= 75; tx += 25) {
+    for (const tz of [-17, 18, 39]) {
+      addBox(0.5, 2.8, 0.5, 0x573b26, tx, 1.4, tz);
+      const crown = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(2.2, 0),
+        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 })
+      );
+      crown.position.set(tx, 3.8, tz);
+      scene.add(crown);
+    }
   }
-
-  addBox(0.4, 8, 0.4, 0x57534e, -18, 4, -24, false);
-  addBox(0.4, 8, 0.4, 0x57534e, -14, 4, -24, false);
-  addBox(5.2, 2.8, 5.2, 0x78716c, -16, 9.2, -24, false);
 }
 
 function applyTimeLighting(
@@ -1095,7 +1189,7 @@ function applyTimeLighting(
   }
 
   scene.background = new THREE.Color(skyHex);
-  scene.fog = new THREE.Fog(skyHex, 28, 85);
+  scene.fog = new THREE.Fog(skyHex, 36, 115);
   sun.color.setHex(sunColor);
   sun.intensity = sunIntensity;
   hemi.intensity = hemiIntensity;

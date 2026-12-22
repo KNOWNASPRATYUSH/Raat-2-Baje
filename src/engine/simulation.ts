@@ -172,7 +172,7 @@ export function createInitialGameState(params: {
     stage: 'childhood',
     timeOfDay: 'morning',
     energy: 100,
-    playerPos: { x: 240, y: 342, facing: 'right' },
+    playerPos: { x: -53, y: -2.0, facing: 'right' },
     currentEventId: 'age_5_school',
     questCompletedForAge: false,
     seenEventIds: ['age_5_school'],
@@ -385,6 +385,87 @@ export function buyShopItem(state: GameState, item: ShopItem): { next: GameState
   next.stats.money -= item.price;
   next.ownedItems = [...(next.ownedItems ?? []), item.id];
   return { next, ok: true, toast: `Purchased ${item.name}! (${item.desc})` };
+}
+
+export function resolveHospitalAdmission(
+  state: GameState,
+  billAmount: number,
+  mode: 'self' | 'papa'
+): { next: GameState; fatherAgreed: boolean; message: string } {
+  const next = structuredClone(state);
+  next.stats.health = Math.max(75, next.stats.health + 45);
+  next.energy = Math.max(75, next.energy);
+  next.playerPos = { x: 58, y: -35, facing: 'left' };
+
+  if (mode === 'papa') {
+    const canAgree =
+      next.rel.papa >= 65 && (next.temperament !== 'rebel' || next.stats.izzat >= 52);
+    if (canAgree) {
+      next.rel.papa = clamp(next.rel.papa - 4);
+      next.stats.mentalPeace = clamp(next.stats.mentalPeace - 4);
+      next.diary = [
+        {
+          id: `hosp_papa_${Date.now()}`,
+          age: next.age,
+          stage: next.stage,
+          title: 'Hospital & Papa’s Help',
+          text: `Had an accident and ended up at City Civil Hospital (bill ${formatINR(billAmount)}). Papa paid the bill after a stern lecture on being careful.`,
+          mood: 'bitter',
+        },
+        ...next.diary,
+      ];
+      return {
+        next,
+        fatherAgreed: true,
+        message: `Papa sighed, paid the ${formatINR(billAmount)} hospital bill, and told you to be careful.`,
+      };
+    }
+
+    // Papa refuses -> player must bear the bill (goes negative if insufficient)
+    next.stats.money -= billAmount;
+    next.stats.mentalPeace = clamp(next.stats.mentalPeace - 8);
+    next.diary = [
+      {
+        id: `hosp_refuse_${Date.now()}`,
+        age: next.age,
+        stage: next.stage,
+        title: 'Hospital Debt',
+        text: `Papa refused to bail you out ("Maine kaha tha sambhal ke chal!"). You had to bear the ${formatINR(billAmount)} bill yourself.`,
+        mood: 'harsh',
+      },
+      ...next.diary,
+    ];
+    return {
+      next,
+      fatherAgreed: false,
+      message:
+        next.stats.money < 0
+          ? `Papa refused! You took ${formatINR(billAmount)} on credit—your balance is ${formatINR(next.stats.money)}. Earn it back!`
+          : `Papa refused to pay! You covered the ${formatINR(billAmount)} bill from your own pocket.`,
+    };
+  }
+
+  // Self pay
+  next.stats.money -= billAmount;
+  next.diary = [
+    {
+      id: `hosp_self_${Date.now()}`,
+      age: next.age,
+      stage: next.stage,
+      title: 'Hospital Discharge',
+      text: `Paid ${formatINR(billAmount)} at City Civil Hospital and walked out on your own feet.`,
+      mood: 'neutral',
+    },
+    ...next.diary,
+  ];
+  return {
+    next,
+    fatherAgreed: false,
+    message:
+      next.stats.money < 0
+        ? `Discharged! You couldn’t cover the full ${formatINR(billAmount)} bill—now in ${formatINR(next.stats.money)} debt. Work to make it positive!`
+        : `Discharged! Paid ${formatINR(billAmount)} from your savings.`,
+  };
 }
 
 export function applyChoice(state: GameState, choice: EventChoice): GameState {
