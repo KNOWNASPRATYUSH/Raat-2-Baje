@@ -80,17 +80,24 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     null
   );
 
+  // Keep latest props & callbacks in refs so the WebGL scene NEVER tears down on state updates
   const mobileDirRef = useRef(mobileDir);
   const gameRef = useRef(game);
   const questNpcRef = useRef(questNpcId);
   const pausedRef = useRef(paused);
+  const onInteractRef = useRef(onInteract);
+  const onNearbyChangeRef = useRef(onNearbyChange);
+  const onPositionCommitRef = useRef(onPositionCommit);
 
   useEffect(() => {
     mobileDirRef.current = mobileDir;
     gameRef.current = game;
     questNpcRef.current = questNpcId;
     pausedRef.current = paused;
-  }, [mobileDir, game, questNpcId, paused]);
+    onInteractRef.current = onInteract;
+    onNearbyChangeRef.current = onNearbyChange;
+    onPositionCommitRef.current = onPositionCommit;
+  }, [mobileDir, game, questNpcId, paused, onInteract, onNearbyChange, onPositionCommit]);
 
   const getNearestTarget = (wx: number, wy: number): NearbyTarget => {
     const g = gameRef.current;
@@ -136,7 +143,7 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       }
       if (k === 'e' || k === ' ' || k === 'enter') {
         const nearby = getNearestTarget(posRef.current.x, posRef.current.y);
-        if (nearby) onInteract(nearby);
+        if (nearby) onInteractRef.current(nearby);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -148,20 +155,20 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [onInteract]);
+  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const width = container.clientWidth || 960;
-    const height = Math.round(Math.min(520, Math.max(360, width * 0.5)));
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 220);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
@@ -192,7 +199,6 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     road.receiveShadow = true;
     scene.add(road);
 
-    // Dashed Road Line
     for (let dx = -64; dx <= 64; dx += 4.5) {
       const dash = new THREE.Mesh(
         new THREE.PlaneGeometry(2.2, 0.18),
@@ -203,7 +209,6 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       scene.add(dash);
     }
 
-    // Raised Sidewalk
     const sidewalk = new THREE.Mesh(
       new THREE.BoxGeometry(150, 0.22, 7.5),
       new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.85 })
@@ -212,7 +217,6 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     sidewalk.receiveShadow = true;
     scene.add(sidewalk);
 
-    // Back Ground behind houses
     const backGround = new THREE.Mesh(
       new THREE.PlaneGeometry(150, 40),
       new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 1 })
@@ -221,14 +225,12 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     backGround.position.set(0, -0.02, -20);
     scene.add(backGround);
 
-    // Build 3D Indian Landmarks
     const windowMeshes: THREE.Mesh[] = [];
     const lampLights: THREE.PointLight[] = [];
     const steamParticles: THREE.Mesh[] = [];
 
     buildIndianStreet3D(scene, windowMeshes, lampLights, steamParticles);
 
-    // Player 3D Rig
     const gInit = gameRef.current;
     const playerRig = createCharacterRig({
       skinTone: gInit.avatar.skinTone,
@@ -247,7 +249,6 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     playerRig.group.position.set(to3DX(posRef.current.x), 0.22, to3DZ(posRef.current.y));
     scene.add(playerRig.group);
 
-    // NPC 3D Rigs
     const npcRigs = new Map<NpcId, CharacterRig>();
     for (const npc of STREET_NPCS) {
       const rig = createCharacterRig({
@@ -265,7 +266,6 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       npcRigs.set(npc.id, rig);
     }
 
-    // Raycaster for Click/Tap-to-Walk
     const raycaster = new THREE.Raycaster();
     const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.22);
 
@@ -300,7 +300,7 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         if (nearby) {
           const tx = nearby.type === 'npc' ? nearby.npc.x : nearby.building.x;
           if (Math.abs(wx - tx) < 48) {
-            onInteract(nearby);
+            onInteractRef.current(nearby);
             return;
           }
         }
@@ -315,21 +315,25 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
 
     const onResize = () => {
       if (!container) return;
-      const w = container.clientWidth || 960;
-      const h = Math.round(Math.min(520, Math.max(360, w * 0.5)));
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
-    window.addEventListener('resize', onResize);
+    const ro = new ResizeObserver(onResize);
+    ro.observe(container);
 
-    // Animation Loop
     let animId = 0;
     let lastTime = performance.now();
     let commitTimer = 0;
     let uiLabelTimer = 0;
-    const camPos = new THREE.Vector3(to3DX(posRef.current.x), 5.4, 12);
+    let lastTimeOfDay = '';
+    const camPos = new THREE.Vector3(to3DX(posRef.current.x), 5.2, 12);
     const lookTarget = new THREE.Vector3(to3DX(posRef.current.x), 1.4, 0);
+    const desiredCamVec = new THREE.Vector3();
+    const desiredLookVec = new THREE.Vector3();
+    const projVec = new THREE.Vector3();
 
     const animate = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -338,15 +342,19 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       const g = gameRef.current;
       const pos = posRef.current;
 
-      // Update Sky / Fog / Lighting by Time of Day
-      applyTimeLighting(scene, hemiLight, sunLight, windowMeshes, lampLights, g.timeOfDay);
+      // Only update sky/fog/lamps when timeOfDay actually changes
+      if (g.timeOfDay !== lastTimeOfDay) {
+        lastTimeOfDay = g.timeOfDay;
+        applyTimeLighting(scene, hemiLight, sunLight, windowMeshes, lampLights, g.timeOfDay);
+      }
 
       // Animate Chai Steam
-      steamParticles.forEach((p, idx) => {
-        p.position.y = 1.65 + (((now * 0.0012 + idx * 0.33) % 1) * 1.1);
-        const s = 0.7 + ((now * 0.001 + idx * 0.33) % 1) * 0.8;
+      for (let i = 0; i < steamParticles.length; i++) {
+        const p = steamParticles[i];
+        p.position.y = 1.65 + (((now * 0.0012 + i * 0.33) % 1) * 1.1);
+        const s = 0.7 + ((now * 0.001 + i * 0.33) % 1) * 0.8;
         p.scale.setScalar(s);
-      });
+      }
 
       // Player Movement
       let dx = 0;
@@ -400,9 +408,8 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       const px3 = to3DX(pos.x);
       const pz3 = to3DZ(pos.y);
       playerRig.group.position.set(px3, pos.y < 332 ? 0.22 : 0.02, pz3);
-      const targetRot = Math.atan2(dx, dy);
       if (isMoving) {
-        playerRig.group.rotation.y = targetRot;
+        playerRig.group.rotation.y = Math.atan2(dx, dy);
       }
       const swing = Math.sin(walkPhaseRef.current) * 0.6;
       playerRig.leftLeg.rotation.x = swing;
@@ -410,7 +417,6 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       playerRig.leftArm.rotation.x = -swing * 0.8;
       playerRig.rightArm.rotation.x = swing * 0.8;
 
-      // Update NPC visibility & subtle idle bob
       for (const npc of STREET_NPCS) {
         const rig = npcRigs.get(npc.id);
         if (!rig) continue;
@@ -422,13 +428,16 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         }
       }
 
-      // Smooth 3D Follow Camera with Orbit Yaw
       const camDist = 11.5;
-      const desiredCamX = px3 + Math.sin(yawRef.current) * camDist;
-      const desiredCamZ = pz3 + Math.cos(yawRef.current) * camDist;
-      camPos.lerp(new THREE.Vector3(desiredCamX, 5.2, desiredCamZ), 0.09);
+      desiredCamVec.set(
+        px3 + Math.sin(yawRef.current) * camDist,
+        5.0,
+        pz3 + Math.cos(yawRef.current) * camDist
+      );
+      camPos.lerp(desiredCamVec, 0.1);
       camera.position.copy(camPos);
-      lookTarget.lerp(new THREE.Vector3(px3, 1.5, pz3 - 1.2), 0.12);
+      desiredLookVec.set(px3, 1.5, pz3 - 1.2);
+      lookTarget.lerp(desiredLookVec, 0.14);
       camera.lookAt(lookTarget);
 
       sunLight.position.set(px3 + 18, 30, 16);
@@ -437,11 +446,10 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
 
       renderer.render(scene, camera);
 
-      // Commit position & nearby state
       commitTimer += dt;
-      if (commitTimer > 0.45 && isMoving) {
+      if (commitTimer > 0.6 && isMoving) {
         commitTimer = 0;
-        onPositionCommit({ ...pos });
+        onPositionCommitRef.current({ ...pos });
       }
 
       const nearby = getNearestTarget(pos.x, pos.y);
@@ -453,23 +461,22 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
             : '';
       if (nearbyKey !== lastNearbyKeyRef.current) {
         lastNearbyKeyRef.current = nearbyKey;
-        onNearbyChange(nearby);
+        onNearbyChangeRef.current(nearby);
       }
 
-      // Project 3D positions to 2D overlay labels at ~20Hz for smooth HUD
       uiLabelTimer += dt;
-      if (uiLabelTimer > 0.045) {
+      if (uiLabelTimer > 0.05) {
         uiLabelTimer = 0;
         const cw = renderer.domElement.clientWidth;
         const ch = renderer.domElement.clientHeight;
         const nextLabels: LabelItem[] = [];
 
         const project = (wx: number, wy: number, wz: number) => {
-          const v = new THREE.Vector3(wx, wy, wz).project(camera);
-          if (v.z > 1) return null;
+          projVec.set(wx, wy, wz).project(camera);
+          if (projVec.z > 1) return null;
           return {
-            x: ((v.x + 1) / 2) * cw,
-            y: ((-v.y + 1) / 2) * ch,
+            x: ((projVec.x + 1) / 2) * cw,
+            y: ((-projVec.y + 1) / 2) * ch,
           };
         };
 
@@ -531,17 +538,17 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
 
     return () => {
       cancelAnimationFrame(animId);
+      ro.disconnect();
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('resize', onResize);
       renderer.dispose();
     };
-  }, [onInteract, onNearbyChange, onPositionCommit]);
+  }, []);
 
   return (
-    <div className="relative w-full rounded-2xl overflow-hidden border border-stone-800 shadow-2xl bg-stone-950 select-none touch-none">
-      <div ref={mountRef} className="w-full cursor-grab active:cursor-grabbing touch-none" />
+    <div className="relative w-full h-full overflow-hidden bg-stone-950 select-none touch-none">
+      <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing touch-none" />
 
       {/* Projected 3D Nameplates & Quest Markers */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -648,7 +655,6 @@ function createCharacterRig(opts: {
     group.add(hairBack);
   }
 
-  // Eyes facing +Z
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1c1917 });
   const lEye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.04), eyeMat);
   lEye.position.set(-0.1, 1.72, 0.22);
@@ -702,12 +708,11 @@ function buildIndianStreet3D(
     return m;
   };
 
-  // 1. Apna Ghar (x = 210 -> -49.5)
   const homeX = to3DX(210);
   addBox(10, 6.2, 6, 0xfef3c7, homeX, 3.1, -10.5);
   addBox(10.5, 0.4, 6.5, 0xb45309, homeX, 6.4, -10.5);
-  addBox(6, 0.25, 1.6, 0x78350f, homeX, 3.1, -6.8); // Balcony
-  addBox(1.8, 3.0, 0.2, 0x7c2d12, homeX, 1.6, -7.45); // Door
+  addBox(6, 0.25, 1.6, 0x78350f, homeX, 3.1, -6.8);
+  addBox(1.8, 3.0, 0.2, 0x7c2d12, homeX, 1.6, -7.45);
   const hw = new THREE.Mesh(
     new THREE.BoxGeometry(1.6, 1.4, 0.2),
     new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x000000 })
@@ -715,36 +720,29 @@ function buildIndianStreet3D(
   hw.position.set(homeX - 2.8, 2.2, -7.45);
   scene.add(hw);
   windowMeshes.push(hw);
-  // Papa's Scooter
   addBox(1.4, 0.5, 0.55, 0x047857, homeX + 3.4, 0.65, -6.6);
   addBox(0.25, 0.8, 0.4, 0x047857, homeX + 2.85, 1.1, -6.6);
 
-  // 2. Sharma-ji Ka Ghar (x = 580 -> -31)
   const sharmaX = to3DX(580);
   addBox(9.5, 6.8, 6, 0xe0f2fe, sharmaX, 3.4, -10.5);
   addBox(10, 0.4, 6.5, 0x0369a1, sharmaX, 7.0, -10.5);
-  addBox(1.4, 0.7, 0.5, 0xf8fafc, sharmaX - 2.6, 4.8, -7.3); // AC unit
+  addBox(1.4, 0.7, 0.5, 0xf8fafc, sharmaX - 2.6, 4.8, -7.3);
   addBox(1.6, 3.1, 0.2, 0x1e293b, sharmaX, 1.65, -7.45);
-  // Blue Sedan Car
   addBox(3.4, 0.8, 1.6, 0x1d4ed8, sharmaX - 2.4, 0.6, -5.8);
   addBox(1.8, 0.6, 1.4, 0x1e40af, sharmaX - 2.4, 1.25, -5.8);
 
-  // 3. Gali Cricket Pitch (x = 960 -> -12)
   const pitchX = to3DX(960);
   addBox(9.5, 3.4, 0.6, 0xd6d3d1, pitchX, 1.7, -8.5);
-  // 3D Stumps
   for (let s = -0.35; s <= 0.35; s += 0.35) {
     addBox(0.08, 1.3, 0.08, 0xffffff, pitchX + s, 0.85, -7.9);
   }
   addBox(0.85, 0.06, 0.08, 0xffffff, pitchX, 1.52, -7.9);
 
-  // 4. Raju Chai Tapri (x = 1320 -> +6)
   const tapriX = to3DX(1320);
-  addBox(6.8, 0.22, 4.2, 0xb45309, tapriX, 3.5, -9.2); // Tin roof
-  addBox(6.2, 1.2, 2.2, 0xd97706, tapriX, 0.7, -8.8); // Counter
+  addBox(6.8, 0.22, 4.2, 0xb45309, tapriX, 3.5, -9.2);
+  addBox(6.2, 1.2, 2.2, 0xd97706, tapriX, 0.7, -8.8);
   addBox(0.25, 3.4, 0.25, 0x78350f, tapriX - 3, 1.7, -7.6);
   addBox(0.25, 3.4, 0.25, 0x78350f, tapriX + 3, 1.7, -7.6);
-  // Kettle & 3D Steam
   addBox(0.45, 0.4, 0.45, 0xd6d3d1, tapriX, 1.5, -8.5);
   for (let i = 0; i < 3; i++) {
     const sp = new THREE.Mesh(
@@ -756,17 +754,14 @@ function buildIndianStreet3D(
     steamParticles.push(sp);
   }
 
-  // 5. Gupta Kirana & Cyber Cafe (x = 1680 -> +24)
   const kiranaX = to3DX(1680);
   addBox(8.5, 5.2, 5.5, 0xfef08a, kiranaX, 2.6, -10.2);
-  addBox(8.8, 0.9, 1.4, 0xdc2626, kiranaX, 4.4, -7.0); // Red awning
+  addBox(8.8, 0.9, 1.4, 0xdc2626, kiranaX, 4.4, -7.0);
 
-  // 6. School / Coaching / Metro Gate (x = 2080 -> +44)
   const gateX = to3DX(2080);
   addBox(9.5, 6.2, 5.5, 0x991b1b, gateX, 3.1, -10.5);
   addBox(2.8, 3.4, 0.3, 0x0c0a09, gateX, 1.8, -7.65);
 
-  // Streetlamps & Trees along the entire street
   for (let lx = -54; lx <= 54; lx += 18) {
     addBox(0.22, 5.2, 0.22, 0x44403c, lx, 2.6, -0.6);
     addBox(1.1, 0.15, 0.2, 0x44403c, lx + 0.5, 5.15, -0.6);
@@ -783,7 +778,6 @@ function buildIndianStreet3D(
     lampLights.push(pt);
   }
 
-  // Neem Trees
   for (let tx = -42; tx <= 48; tx += 22) {
     addBox(0.55, 2.8, 0.55, 0x573b26, tx, 1.4, -14.5);
     const crown = new THREE.Mesh(
@@ -795,7 +789,6 @@ function buildIndianStreet3D(
     scene.add(crown);
   }
 
-  // Municipal Overhead Water Tank in Skyline
   addBox(0.4, 8, 0.4, 0x57534e, -18, 4, -24, false);
   addBox(0.4, 8, 0.4, 0x57534e, -14, 4, -24, false);
   addBox(5.2, 2.8, 5.2, 0x78716c, -16, 9.2, -24, false);
