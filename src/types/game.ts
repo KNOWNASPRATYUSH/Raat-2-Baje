@@ -1,6 +1,7 @@
 export type CityTier = 'town' | 'tier2' | 'metro';
 export type FamilyBackground = 'govt' | 'shop' | 'private';
 export type Temperament = 'obedient' | 'rebel' | 'hustler';
+export type TimeOfDay = 'morning' | 'afternoon' | 'evening' | 'night';
 
 export type LifeStage =
   | 'childhood'
@@ -39,7 +40,7 @@ export interface Relationships {
   friendBond: number; // 0 - 100
   friendStatus: 'close' | 'drifted' | 'betrayed';
   rivalName: string;
-  rivalry: number; // 0 - 100 (higher = more intense rivalry/hatred)
+  rivalry: number; // 0 - 100
   partnerName: string | null;
   partnerBond: number; // 0 - 100
   marriageType: 'none' | 'dating' | 'love' | 'arranged';
@@ -88,7 +89,7 @@ export interface EventChoice {
   id: string;
   label: string;
   sublabel?: string;
-  tag?: string; // e.g., "Duniya-daari", "Sukoon", "Sacrifice", "Rebel"
+  tag?: string;
   condition?: (state: GameState) => boolean;
   isLocked?: (state: GameState) => boolean;
   lockReason?: string;
@@ -98,11 +99,14 @@ export interface EventChoice {
   mood: DiaryEntry['mood'];
 }
 
+export type NpcId = 'maa' | 'papa' | 'friend' | 'rival' | 'chaiwala' | 'stranger' | 'partner';
+
 export interface LifeEvent {
   id: string;
   age: number;
   stage: LifeStage;
   category: 'Home' | 'Outside World' | 'School/College' | 'Friendship' | 'Rivalry' | 'Career' | 'Shaadi' | 'Crisis';
+  questNpc: NpcId;
   title: string;
   prompt: string | ((state: GameState) => string);
   condition?: (state: GameState) => boolean;
@@ -130,6 +134,12 @@ export interface SavedLifeSummary {
   playedAt: string;
 }
 
+export interface PlayerPosition {
+  x: number;
+  y: number;
+  facing: 'left' | 'right';
+}
+
 export interface GameState {
   started: boolean;
   firstName: string;
@@ -141,7 +151,11 @@ export interface GameState {
   avatar: AvatarConfig;
   age: number;
   stage: LifeStage;
+  timeOfDay: TimeOfDay;
+  energy: number; // 0 - 100
+  playerPos: PlayerPosition;
   currentEventId: string;
+  questCompletedForAge: boolean;
   seenEventIds: string[];
   chapterNumber: number;
   actionPoints: number;

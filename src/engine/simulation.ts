@@ -12,9 +12,10 @@ import type {
   LifeStage,
   SavedLifeSummary,
   Temperament,
+  TimeOfDay,
 } from '../types/game';
 
-export const SAVE_KEY = 'log_kya_kahenge_save_v2';
+export const SAVE_KEY = 'log_kya_kahenge_save_v3';
 export const HALL_OF_LIVES_KEY = 'log_kya_kahenge_hall_v1';
 
 export const CITY_OPTIONS: Record<CityTier, { label: string; examples: string; desc: string }> = {
@@ -66,17 +67,22 @@ export function getEventById(id: string): LifeEvent {
   return LIFE_EVENTS.find((e) => e.id === id) ?? LIFE_EVENTS[0];
 }
 
+function nextTimeOfDay(t: TimeOfDay): TimeOfDay {
+  if (t === 'morning') return 'afternoon';
+  if (t === 'afternoon') return 'evening';
+  if (t === 'evening') return 'night';
+  return 'night';
+}
+
 function pickMilestoneEventForAge(age: number, state: GameState): LifeEvent | null {
   const candidates = LIFE_EVENTS.filter(
     (e) => !e.isRandom && e.age === age && (!e.condition || e.condition(state))
   );
   if (candidates.length > 0) return candidates[0];
-  // Fallback to any non-random event at that age
   return LIFE_EVENTS.find((e) => !e.isRandom && e.age === age) ?? null;
 }
 
 function pickCrisisOrRandomEvent(state: GameState, nextAge: number): LifeEvent | null {
-  // Priority 1: Health or Burnout Crisis if stats are critically low
   const crises = LIFE_EVENTS.filter(
     (e) =>
       e.isRandom &&
@@ -86,7 +92,6 @@ function pickCrisisOrRandomEvent(state: GameState, nextAge: number): LifeEvent |
   );
   if (crises.length > 0) return crises[0];
 
-  // Priority 2: Occasional slice-of-life random event (30% chance if eligible)
   const randoms = LIFE_EVENTS.filter(
     (e) =>
       e.isRandom &&
@@ -164,10 +169,14 @@ export function createInitialGameState(params: {
     avatar: params.avatar,
     age: 5,
     stage: 'childhood',
+    timeOfDay: 'morning',
+    energy: 100,
+    playerPos: { x: 240, y: 342, facing: 'right' },
     currentEventId: 'age_5_school',
+    questCompletedForAge: false,
     seenEventIds: ['age_5_school'],
     chapterNumber: 1,
-    actionPoints: 2,
+    actionPoints: 3,
     stats: baseStats,
     rel: {
       papa: params.temperament === 'rebel' ? 62 : 74,
@@ -206,128 +215,13 @@ export function createInitialGameState(params: {
         age: 5,
         stage: 'childhood',
         title: 'Janam & Beginning',
-        text: `Born in ${params.cityName} to a middle-class ${FAMILY_OPTIONS[params.familyBg].label.toLowerCase()} household. Maa tied a black kaala-teeka behind your ear. The world is waiting.`,
+        text: `Born in ${params.cityName} to a middle-class ${FAMILY_OPTIONS[params.familyBg].label.toLowerCase()} household. Maa tied a black kaala-teeka behind your ear. Step out onto the gali!`,
         mood: 'warm',
       },
     ],
     pendingOutcome: null,
   };
 }
-
-export interface SideAction {
-  id: string;
-  label: string;
-  desc: string;
-  minAge?: number;
-  maxAge?: number;
-  apply: (s: GameState) => { next: GameState; feedback: string };
-}
-
-export const SIDE_ACTIONS: SideAction[] = [
-  {
-    id: 'gali_cricket',
-    label: 'Gali Cricket / Play',
-    desc: '+7 Health, +6 Sukoon',
-    maxAge: 16,
-    apply: (s) => {
-      const next = structuredClone(s);
-      next.actionPoints -= 1;
-      next.stats.health = clamp(next.stats.health + 7);
-      next.stats.mentalPeace = clamp(next.stats.mentalPeace + 6);
-      next.rel.friendBond = clamp(next.rel.friendBond + 3);
-      return { next, feedback: 'Hit a six over Uncle Verma’s gate! Pure joy.' };
-    },
-  },
-  {
-    id: 'study_upskill',
-    label: 'Study / Upskill',
-    desc: '+7 Skill, -4 Sukoon',
-    minAge: 8,
-    apply: (s) => {
-      const next = structuredClone(s);
-      next.actionPoints -= 1;
-      next.stats.academics = clamp(next.stats.academics + 7);
-      next.stats.mentalPeace = clamp(next.stats.mentalPeace - 4);
-      return { next, feedback: 'Spent late hours grinding books & skills.' };
-    },
-  },
-  {
-    id: 'home_time',
-    label: 'Chai & Time at Home',
-    desc: '+6 Maa/Papa, +5 Sukoon',
-    apply: (s) => {
-      const next = structuredClone(s);
-      next.actionPoints -= 1;
-      next.rel.maa = clamp(next.rel.maa + 6);
-      next.rel.papa = clamp(next.rel.papa + 5);
-      next.stats.mentalPeace = clamp(next.stats.mentalPeace + 5);
-      return { next, feedback: 'Sat with Maa-Papa over evening chai. No lectures, just warmth.' };
-    },
-  },
-  {
-    id: 'friends_hangout',
-    label: 'Hangout at Tapri',
-    desc: '+7 Friend Bond, +6 Sukoon, -₹150',
-    minAge: 13,
-    apply: (s) => {
-      const next = structuredClone(s);
-      next.actionPoints -= 1;
-      next.rel.friendBond = clamp(next.rel.friendBond + 7);
-      next.stats.mentalPeace = clamp(next.stats.mentalPeace + 6);
-      next.stats.money = Math.max(0, next.stats.money - 150);
-      return { next, feedback: `Laughed your lungs out with ${next.rel.friendName} at the tapri.` };
-    },
-  },
-  {
-    id: 'gym_health',
-    label: 'Morning Run / Gym',
-    desc: '+8 Health, +5 Sukoon',
-    minAge: 17,
-    apply: (s) => {
-      const next = structuredClone(s);
-      next.actionPoints -= 1;
-      next.stats.health = clamp(next.stats.health + 8);
-      next.stats.mentalPeace = clamp(next.stats.mentalPeace + 5);
-      return { next, feedback: 'Sweated out the stress. Body feels lighter.' };
-    },
-  },
-  {
-    id: 'hustle_money',
-    label: 'Tuitions / Freelance Hustle',
-    desc: '+₹3,000–₹10,000, +5 Duniya-daari, -5 Health',
-    minAge: 16,
-    apply: (s) => {
-      const next = structuredClone(s);
-      next.actionPoints -= 1;
-      const earn = next.age >= 24 ? 10000 : 3000;
-      next.stats.money += earn;
-      next.stats.streetSmarts = clamp(next.stats.streetSmarts + 5);
-      next.stats.health = clamp(next.stats.health - 5);
-      return { next, feedback: `Earned ${formatINR(earn)} on the side. Every rupee counts.` };
-    },
-  },
-  {
-    id: 'date_family_outing',
-    label: 'Quality Time with Partner',
-    desc: '+8 Partner Bond, +6 Sukoon, -₹1,200',
-    minAge: 27,
-    apply: (s) => {
-      const next = structuredClone(s);
-      next.actionPoints -= 1;
-      if (next.rel.partnerName) {
-        next.rel.partnerBond = clamp(next.rel.partnerBond + 8);
-      }
-      next.stats.mentalPeace = clamp(next.stats.mentalPeace + 6);
-      next.stats.money = Math.max(0, next.stats.money - 1200);
-      return {
-        next,
-        feedback: next.rel.partnerName
-          ? `Took ${next.rel.partnerName} out for coffee & a quiet walk.`
-          : 'Took yourself out for a quiet filter coffee.',
-      };
-    },
-  },
-];
 
 function checkNewAchievements(state: GameState): Achievement[] {
   const newlyUnlocked: Achievement[] = [];
@@ -343,6 +237,104 @@ function checkNewAchievements(state: GameState): Achievement[] {
     }
   }
   return newlyUnlocked;
+}
+
+export function performStreetActivity(
+  state: GameState,
+  activity: 'chai' | 'study' | 'hustle' | 'gate_work' | 'sharma_peek' | 'cricket_win' | 'cricket_window'
+): { next: GameState; toast: string } {
+  const next = structuredClone(state);
+  if (activity === 'sharma_peek') {
+    next.stats.mentalPeace = clamp(next.stats.mentalPeace - 2);
+    return {
+      next,
+      toast: `Sharma-ji’s AC is humming loudly. ${next.rel.rivalName}’s trophy shelf sparkles through the window.`,
+    };
+  }
+
+  if (activity === 'cricket_win') {
+    next.energy = clamp(next.energy - 20);
+    next.timeOfDay = nextTimeOfDay(next.timeOfDay);
+    next.stats.health = clamp(next.stats.health + 6);
+    next.stats.mentalPeace = clamp(next.stats.mentalPeace + 8);
+    next.rel.friendBond = clamp(next.rel.friendBond + 5);
+    return {
+      next,
+      toast: 'Clean sixer over the boundary wall! +6 Health, +8 Sukoon, +5 Friend Bond.',
+    };
+  }
+
+  if (activity === 'cricket_window') {
+    next.energy = clamp(next.energy - 20);
+    next.timeOfDay = nextTimeOfDay(next.timeOfDay);
+    next.stats.money = Math.max(0, next.stats.money - 50);
+    next.stats.mentalPeace = clamp(next.stats.mentalPeace - 4);
+    next.stats.streetSmarts = clamp(next.stats.streetSmarts + 4);
+    return {
+      next,
+      toast: 'CRASH! Uncle Verma’s flower pot! Paid ₹50, +4 Duniya-daari, -4 Sukoon.',
+    };
+  }
+
+  if (next.energy < 20) {
+    return {
+      next: state,
+      toast: 'Too tired! Go back to Apna Ghar to rest.',
+    };
+  }
+
+  next.energy = clamp(next.energy - 25);
+  next.timeOfDay = nextTimeOfDay(next.timeOfDay);
+
+  if (activity === 'chai') {
+    const cost = Math.min(next.stats.money, 10);
+    next.stats.money -= cost;
+    next.stats.mentalPeace = clamp(next.stats.mentalPeace + 8);
+    next.energy = clamp(next.energy + 15);
+    return {
+      next,
+      toast: 'Raju Bhaiya poured hot adrak chai! +8 Sukoon, +15 Energy.',
+    };
+  }
+
+  if (activity === 'study') {
+    next.stats.academics = clamp(next.stats.academics + 6);
+    next.stats.mentalPeace = clamp(next.stats.mentalPeace - 3);
+    return {
+      next,
+      toast: 'Studied quietly at your wooden desk. +6 Skill, -3 Sukoon.',
+    };
+  }
+
+  if (activity === 'hustle') {
+    const earn = next.age < 16 ? 250 : next.age < 23 ? 2500 : 8000;
+    next.stats.money += earn;
+    next.stats.streetSmarts = clamp(next.stats.streetSmarts + 5);
+    next.stats.health = clamp(next.stats.health - 3);
+    return {
+      next,
+      toast: `Hustled at Gupta’s shop/cyber cafe! +${formatINR(earn)}, +5 Duniya-daari.`,
+    };
+  }
+
+  // gate_work
+  if (next.age < 23) {
+    next.stats.academics = clamp(next.stats.academics + 8);
+    next.stats.mentalPeace = clamp(next.stats.mentalPeace - 4);
+    return {
+      next,
+      toast: 'Attended lectures & took notes. +8 Skill, -4 Sukoon.',
+    };
+  } else {
+    const bonus = Math.round((next.flags.monthlySalary || 25000) * 0.15);
+    next.stats.money += bonus;
+    next.stats.academics = clamp(next.stats.academics + 4);
+    next.stats.mentalPeace = clamp(next.stats.mentalPeace - 5);
+    return {
+      next,
+      toast: `Completed an extra shift! +${formatINR(bonus)}, +4 Skill, -5 Sukoon.`,
+    };
+  }
 }
 
 export function applyChoice(state: GameState, choice: EventChoice): GameState {
@@ -398,6 +390,7 @@ export function applyChoice(state: GameState, choice: EventChoice): GameState {
     next.flags = { ...next.flags, ...effect.flags };
   }
 
+  next.questCompletedForAge = true;
   const newAchievements = checkNewAchievements(next);
 
   const outcomeText =
@@ -464,7 +457,6 @@ export function advanceAfterOutcome(state: GameState): GameState {
   const next = structuredClone(state);
   next.pendingOutcome = null;
 
-  // Determine next milestone age
   const nextMilestoneAge = MILESTONE_AGES.find((a) => a > next.age);
   if (nextMilestoneAge === undefined) {
     next.stage = 'summary';
@@ -472,7 +464,6 @@ export function advanceAfterOutcome(state: GameState): GameState {
     return next;
   }
 
-  // Check if a crisis or random slice-of-life event should trigger first
   const randomOrCrisis = pickCrisisOrRandomEvent(next, nextMilestoneAge);
   const nextEv = randomOrCrisis ?? pickMilestoneEventForAge(nextMilestoneAge, next);
 
@@ -485,14 +476,12 @@ export function advanceAfterOutcome(state: GameState): GameState {
   const targetAge = randomOrCrisis ? Math.max(next.age + 1, randomOrCrisis.age) : nextEv.age;
   const yearsPassed = Math.max(1, targetAge - next.age);
 
-  // Passive salary & EMI progression during working years
   if (next.flags.monthlySalary > 0) {
     const netMonthly = next.flags.monthlySalary - next.flags.monthlyEmi - 14000;
     const saved = Math.max(-18000, Math.round(netMonthly * 0.35 * yearsPassed * 12));
     next.stats.money += saved;
   }
 
-  // Natural outfit & hairline progression at key milestones
   if (targetAge >= 15 && next.avatar.outfit === 'uniform') {
     next.avatar.outfit = 'tshirt';
   } else if (targetAge >= 19 && next.avatar.outfit === 'tshirt') {
@@ -506,11 +495,14 @@ export function advanceAfterOutcome(state: GameState): GameState {
   }
 
   next.currentEventId = nextEv.id;
+  next.questCompletedForAge = false;
   next.seenEventIds = [...next.seenEventIds, nextEv.id];
   next.chapterNumber += 1;
   next.age = targetAge;
   next.stage = nextEv.stage;
-  next.actionPoints = 2;
+  next.timeOfDay = 'morning';
+  next.energy = 100;
+  next.actionPoints = 3;
 
   return next;
 }

@@ -11,6 +11,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 5,
     stage: 'childhood',
     category: 'Home',
+    questNpc: 'rival',
     title: 'The Oversized School Uniform',
     prompt: (s) =>
       `It's your first week at school in ${s.cityName}. Maa bought a uniform two sizes too big ("do saal toh chalegi"). At lunch, your classmate ${s.rel.rivalName} laughs at your steel tiffin box with leftover roti-sabzi while he opens a shiny plastic box with Maggi.`,
@@ -63,6 +64,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 7,
     stage: 'childhood',
     category: 'Home',
+    questNpc: 'papa',
     condition: (s) => s.familyBg === 'shop',
     title: 'Sitting at Papa’s Galla',
     prompt:
@@ -101,6 +103,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 7,
     stage: 'childhood',
     category: 'Home',
+    questNpc: 'papa',
     condition: (s) => s.familyBg !== 'shop',
     title: 'Power Cuts & Roof-Top Nights',
     prompt: (s) =>
@@ -141,6 +144,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 9,
     stage: 'childhood',
     category: 'Outside World',
+    questNpc: 'friend',
     title: 'The Broken Window & Gali Politics',
     prompt:
       'During evening gali cricket, your straight drive shatters Uncle Verma’s ground-floor window. Everyone scatters like pigeons. Uncle Verma storms out yelling, holding your ₹40 rubber ball.',
@@ -180,6 +184,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 11,
     stage: 'childhood',
     category: 'Outside World',
+    questNpc: 'stranger',
     title: 'Cruelty Outside the Gate',
     prompt: (s) =>
       `A senior boy cornered you near the cycle stand and demanded your ₹20 canteen money—the exact money Papa gave you for the whole week. ${s.rel.friendName} is watching from a distance, scared.`,
@@ -233,6 +238,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 13,
     stage: 'teen',
     category: 'Rivalry',
+    questNpc: 'papa',
     title: 'The "Sharma-ji Ka Beta" Benchmark',
     prompt: (s) =>
       `Half-yearly results are out. You scored 78%—pretty decent! Then at the evening sabzi market, ${s.rel.rivalName}’s dad announces loudly that ${s.rel.rivalName} got 95% and already started Olympiad coaching. Papa goes completely silent on the scooter ride home.`,
@@ -285,6 +291,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 15,
     stage: 'teen',
     category: 'School/College',
+    questNpc: 'papa',
     title: '10th Boards & The Stream Verdict',
     prompt: (s) =>
       `You cleared 10th Boards with ${s.stats.academics >= 55 ? '86%' : '73%'}. Now comes the defining Indian crossroads: Science (PCM/JEE), Commerce, or Arts. Relatives are already calling home with "free advice."`,
@@ -340,6 +347,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 17,
     stage: 'teen',
     category: 'School/College',
+    questNpc: 'rival',
     condition: (s) => s.flags.stream === 'science' || s.flags.stream === 'undecided',
     title: '4 AM Alarms & The JEE Breaking Point',
     prompt: (s) =>
@@ -391,6 +399,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 17,
     stage: 'teen',
     category: 'School/College',
+    questNpc: 'rival',
     condition: (s) => s.flags.stream === 'commerce',
     title: 'Balance Sheets & CA Pressure',
     prompt: (s) =>
@@ -429,6 +438,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 17,
     stage: 'teen',
     category: 'School/College',
+    questNpc: 'rival',
     condition: (s) => s.flags.stream === 'arts',
     title: 'Aunties, Taunts & Your Portfolio',
     prompt: (s) =>
@@ -469,6 +479,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 18,
     stage: 'teen',
     category: 'Home',
+    questNpc: 'papa',
     title: '12th Results & The Fee Receipt',
     prompt: (s) =>
       s.flags.cheatedInExam
@@ -510,6 +521,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 19,
     stage: 'college',
     category: 'Outside World',
+    questNpc: 'stranger',
     title: 'Senior Politics & Finding Your Tribe',
     prompt: (s) =>
       s.flags.stoodUpToBully
@@ -564,6 +576,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 21,
     stage: 'college',
     category: 'Friendship',
+    questNpc: 'friend',
     title: 'Money, Friendship & Betrayal',
     prompt: (s) =>
       `Final year of college. ${s.rel.friendName} begs you for ₹8,000 from your internship savings for an "urgent family issue." Something in his voice feels slightly off, though he’s been your friend for years.`,
@@ -622,6 +635,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 22,
     stage: 'college',
     category: 'Career',
+    questNpc: 'stranger',
     title: 'Placement Season & The Package Tag',
     prompt: (s) =>
       `Graduation month. ${s.rel.rivalName} just bagged a flashy ₹12 LPA offer and updated LinkedIn in 10 minutes. Based on your journey so far, it’s time to pick your launchpad.`,
@@ -692,6 +706,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 23,
     stage: 'earlyCareer',
     category: 'Home',
+    questNpc: 'maa',
     title: 'First Earnings & The Reality of Bills',
     prompt: (s) =>
       s.flags.career === 'govt_prep'
@@ -763,6 +778,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 25,
     stage: 'earlyCareer',
     category: 'Career',
+    questNpc: 'papa',
     condition: (s) => s.flags.career === 'govt_prep',
     title: 'Attempt #2: The Final Merit List',
     prompt: (s) =>
@@ -805,6 +821,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 25,
     stage: 'earlyCareer',
     category: 'Career',
+    questNpc: 'stranger',
     condition: (s) => s.flags.career === 'family_biz',
     title: 'Udhaar Politics & Wholesale Hustle',
     prompt:
@@ -844,6 +861,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 25,
     stage: 'earlyCareer',
     category: 'Career',
+    questNpc: 'stranger',
     condition: (s) => s.flags.career !== 'govt_prep' && s.flags.career !== 'family_biz',
     title: 'The Cruelty of Office Politics',
     prompt:
@@ -897,6 +915,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 27,
     stage: 'earlyCareer',
     category: 'Shaadi',
+    questNpc: 'maa',
     title: '"Beta, Umra Ho Gayi Hai"',
     prompt:
       'You’re 27. Every wedding you attend, aunties ask "tera number kab?" Meanwhile, you’ve grown close to Ananya—smart, kind, works in another city, different community. At the same time, Maa has already shared your biodata on three family WhatsApp groups.',
@@ -954,6 +973,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 29,
     stage: 'adulthood',
     category: 'Shaadi',
+    questNpc: 'partner',
     title: 'The Great Indian Wedding Bill',
     prompt: (s) =>
       s.rel.marriageType === 'dating'
@@ -1002,6 +1022,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 31,
     stage: 'adulthood',
     category: 'Home',
+    questNpc: 'maa',
     title: 'The Sandwich Generation',
     prompt: (s) =>
       `You’re 31. Papa needs a minor knee surgery (₹1.8 Lakhs, insurance covers half). Meanwhile, ${s.rel.partnerName ?? 'your spouse'} wants to move closer to work, and your old rival ${s.rel.rivalName} just bought a 3BHK flat.`,
@@ -1042,6 +1063,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 34,
     stage: 'adulthood',
     category: 'Career',
+    questNpc: 'partner',
     title: 'The 34-Year-Old Crossroads',
     prompt: (s) =>
       `You’re now a father to a curious little boy. ${s.rel.rivalName} is a VP burning out on blood-pressure pills. You get offered two paths: a safe senior role with predictable hours, or a risky leadership/founder leap.`,
@@ -1084,6 +1106,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 36,
     stage: 'adulthood',
     category: 'Home',
+    questNpc: 'maa',
     title: 'Full Circle',
     prompt:
       'Sunday afternoon. Your 5-year-old son comes home from school saying a kid laughed at his steel tiffin box. You look at your graying temples in the mirror, and suddenly you understand every silent sacrifice your father ever made.',
@@ -1123,6 +1146,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 40,
     stage: 'adulthood',
     category: 'Home',
+    questNpc: 'papa',
     title: 'The Torch Passes',
     prompt: (s) =>
       `You turn 40. Papa finally retires—his hands shake slightly when he signs his last register. Maa wants to visit Char Dham / their dream pilgrimage. Meanwhile, your old rival ${s.rel.rivalName} invites you to a school reunion where everyone will measure each other’s lives.`,
@@ -1164,6 +1188,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 24,
     stage: 'earlyCareer',
     category: 'Crisis',
+    questNpc: 'maa',
     isRandom: true,
     condition: (s) => s.stats.mentalPeace <= 22,
     title: 'Crisis: 3 AM Panic Attack',
@@ -1203,6 +1228,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 26,
     stage: 'earlyCareer',
     category: 'Crisis',
+    questNpc: 'maa',
     isRandom: true,
     condition: (s) => s.stats.health <= 25,
     title: 'Crisis: Monsoon Dengue & Hospital Deposit',
@@ -1229,6 +1255,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 16,
     stage: 'teen',
     category: 'Home',
+    questNpc: 'maa',
     isRandom: true,
     title: 'Diwali Safai & Old Report Cards',
     prompt:
@@ -1254,6 +1281,7 @@ export const LIFE_EVENTS: LifeEvent[] = [
     age: 26,
     stage: 'earlyCareer',
     category: 'Outside World',
+    questNpc: 'chaiwala',
     isRandom: true,
     title: 'The Office Crypto / Options FOMO',
     prompt:
