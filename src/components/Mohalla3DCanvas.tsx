@@ -208,25 +208,16 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.BasicShadowMap;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    renderer.shadowMap.enabled = false;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const hemiLight = new THREE.HemisphereLight(0xffe8cc, 0x292524, 0.85);
+    const hemiLight = new THREE.HemisphereLight(0xffe8cc, 0x292524, 0.95);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff3d6, 1.3);
-    sunLight.position.set(22, 38, 18);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(512, 512);
-    sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 100;
-    sunLight.shadow.camera.left = -40;
-    sunLight.shadow.camera.right = 40;
-    sunLight.shadow.camera.top = 30;
-    sunLight.shadow.camera.bottom = -30;
+    const sunLight = new THREE.DirectionalLight(0xfff3d6, 1.25);
+    sunLight.position.set(30, 50, 25);
     scene.add(sunLight);
 
     // Base Ground Terrain (190m x 160m Indian Town)
@@ -516,8 +507,9 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         targetClickRef.current = null;
         const sinY = Math.sin(yawRef.current);
         const cosY = Math.cos(yawRef.current);
-        moveX = sinY * forwardInput + cosY * strafeInput;
-        moveZ = cosY * forwardInput - sinY * strafeInput;
+        // Right vector in Three.js (Y-up) is F x Up = (-cosY, 0, sinY)
+        moveX = sinY * forwardInput - cosY * strafeInput;
+        moveZ = cosY * forwardInput + sinY * strafeInput;
       } else if (targetClickRef.current && !pausedRef.current) {
         const tx = targetClickRef.current.x - pos.x;
         const tz = targetClickRef.current.y - pos.y;
@@ -531,7 +523,7 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
       }
 
       const hasCycle = (g.ownedItems ?? []).includes('hero_cycle');
-      const speed = hasCycle ? 12.5 : 9.2;
+      const speed = hasCycle ? 18.5 : 13.5;
       const isMoving = Math.abs(moveX) > 0.02 || Math.abs(moveZ) > 0.02;
 
       if (isMoving) {
@@ -604,10 +596,6 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         lookTarget.set(pos.x + sinY * 2, groundY + 1.45 * playerScale, pos.y + cosY * 2);
         camera.lookAt(lookTarget);
       }
-
-      sunLight.position.set(pos.x + 18, 34, pos.y + 16);
-      sunLight.target.position.set(pos.x, 0, pos.y);
-      sunLight.target.updateMatrixWorld();
 
       renderer.render(scene, camera);
 
@@ -795,10 +783,19 @@ function createSculptedCharacter(opts: {
   const group = new THREE.Group();
   group.scale.setScalar(opts.scale);
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: opts.skinTone, roughness: 0.65 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: opts.pantsColor, roughness: 0.85 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: opts.shirtColor, roughness: 0.75 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
+  // Fast baked ground shadow disc
+  const shadowDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(0.38, 12),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 })
+  );
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.y = 0.02;
+  group.add(shadowDisc);
+
+  const skinMat = new THREE.MeshLambertMaterial({ color: opts.skinTone });
+  const pantsMat = new THREE.MeshLambertMaterial({ color: opts.pantsColor });
+  const shirtMat = new THREE.MeshLambertMaterial({ color: opts.shirtColor });
+  const shoeMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
 
   // Legs with pivot at hip
   const makeLeg = (x: number) => {
@@ -1007,16 +1004,13 @@ function buildOpenWorldMohalla3D(
     color: number,
     x: number,
     y: number,
-    z: number,
-    cast = true
+    z: number
   ) => {
     const m = new THREE.Mesh(
       new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.8 })
+      new THREE.MeshLambertMaterial({ color })
     );
     m.position.set(x, y, z);
-    m.castShadow = cast;
-    m.receiveShadow = true;
     scene.add(m);
     return m;
   };
@@ -1113,8 +1107,8 @@ function buildOpenWorldMohalla3D(
   // Background City Apartment Blocks (GTA Skyline Feel)
   const blockColors = [0xd6d3d1, 0xfde68a, 0xbae6fd, 0xfecdd3];
   for (let bx = -78; bx <= 78; bx += 26) {
-    addBox(12, 11 + ((Math.abs(bx) * 3) % 7), 10, blockColors[Math.abs(bx) % 4], bx, 6, -62, false);
-    addBox(11, 9 + ((Math.abs(bx) * 5) % 6), 9, blockColors[(Math.abs(bx) + 1) % 4], bx + 8, 5, 48, false);
+    addBox(12, 11 + ((Math.abs(bx) * 3) % 7), 10, blockColors[Math.abs(bx) % 4], bx, 6, -62);
+    addBox(11, 9 + ((Math.abs(bx) * 5) % 6), 9, blockColors[(Math.abs(bx) + 1) % 4], bx + 8, 5, 48);
   }
 
   // Streetlamps along Main Avenue & North Avenue
