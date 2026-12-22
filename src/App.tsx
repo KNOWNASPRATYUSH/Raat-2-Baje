@@ -8,6 +8,7 @@ import {
   Briefcase,
   Coins,
   Compass,
+  Eye,
   Flame,
   Gamepad2,
   Heart,
@@ -30,7 +31,11 @@ import { AvatarCanvas } from './components/AvatarCanvas';
 import { BirthSetup } from './components/BirthSetup';
 import { CricketMiniGame } from './components/CricketMiniGame';
 import { HustleMiniGame } from './components/HustleMiniGame';
-import { Mohalla3DCanvas, type NearbyTarget } from './components/Mohalla3DCanvas';
+import {
+  Mohalla3DCanvas,
+  type CameraMode,
+  type NearbyTarget,
+} from './components/Mohalla3DCanvas';
 import { StatBar } from './components/StatBar';
 import { SummaryScreen } from './components/SummaryScreen';
 import { ACHIEVEMENTS } from './data/achievements';
@@ -71,6 +76,7 @@ export function App() {
   });
 
   const device = useDeviceType();
+  const [cameraMode, setCameraMode] = useState<CameraMode>('pov');
   const [nearby, setNearby] = useState<NearbyTarget>(null);
   const [hudPanel, setHudPanel] = useState<HudPanel>(null);
   const [activeQuestOpen, setActiveQuestOpen] = useState(false);
@@ -102,6 +108,16 @@ export function App() {
     const t = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'v') {
+        setCameraMode((prev) => (prev === 'pov' ? 'third' : 'pov'));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const handleRestart = () => {
     localStorage.removeItem(SAVE_KEY);
@@ -252,6 +268,7 @@ export function App() {
       <Mohalla3DCanvas
         game={game}
         questNpcId={currentEvent.questNpc}
+        cameraMode={cameraMode}
         paused={paused}
         mobileDir={mobileDir}
         onPositionCommit={handlePositionCommit}
@@ -334,6 +351,16 @@ export function App() {
         <span className="hidden sm:inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-xl bg-stone-950/80 backdrop-blur-md border border-stone-700/80 text-amber-200 capitalize">
           <TimeIcon className="w-3.5 h-3.5 text-amber-400" /> {game.timeOfDay}
         </span>
+
+        <button
+          type="button"
+          onClick={() => setCameraMode((prev) => (prev === 'pov' ? 'third' : 'pov'))}
+          title="Switch Camera (V): 1st-Person POV / 3rd-Person"
+          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-xl bg-stone-950/80 hover:bg-stone-900 backdrop-blur-md border border-stone-700/80 text-amber-300 font-semibold transition cursor-pointer"
+        >
+          <Eye className="w-3.5 h-3.5" />
+          <span>{cameraMode === 'pov' ? 'POV' : '3rd'}</span>
+        </button>
 
         <button
           type="button"
@@ -426,7 +453,7 @@ export function App() {
       {/* BOTTOM CONTROLS OVERLAY */}
       {device === 'pc' ? (
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 rounded-full bg-stone-950/75 backdrop-blur-md border border-stone-800 text-[11px] text-stone-300 pointer-events-none">
-          WASD / Arrows or Click to Walk • Drag to Look 3D • E / Space to Interact
+          WASD / Arrows to Walk • Drag to Look 360° • V to Switch POV • E / Space to Interact
         </div>
       ) : (
         <>
