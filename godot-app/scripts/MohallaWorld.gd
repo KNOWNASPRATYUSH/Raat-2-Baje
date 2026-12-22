@@ -19,7 +19,14 @@ var car_z: float = -65.0
 var accident_cd: float = 2.0
 var nearby_target: Dictionary = {}
 
+var road_tex: ImageTexture
+var sidewalk_tex: ImageTexture
+var brick_tex: ImageTexture
+
 func _ready() -> void:
+	road_tex = _make_asphalt_texture()
+	sidewalk_tex = _make_sidewalk_texture()
+	brick_tex = _make_brick_texture()
 	_build_sky_and_ground()
 	_build_city_grid()
 	_spawn_npcs()
@@ -29,66 +36,131 @@ func _ready() -> void:
 	dialog_panel.visible = false
 	_refresh_hud()
 
+func _try_load_glb(path: String) -> Node3D:
+	if ResourceLoader.exists(path):
+		var scene := load(path) as PackedScene
+		if scene:
+			return scene.instantiate() as Node3D
+	return null
+
+func _make_asphalt_texture() -> ImageTexture:
+	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.14, 0.14, 0.15))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	for i in range(900):
+		var x := rng.randi_range(0, 127)
+		var y := rng.randi_range(0, 127)
+		var v := rng.randf_range(0.10, 0.22)
+		img.set_pixel(x, y, Color(v, v, v + 0.01))
+	return ImageTexture.create_from_image(img)
+
+func _make_sidewalk_texture() -> ImageTexture:
+	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.48, 0.45, 0.42))
+	for x in range(128):
+		for y in range(128):
+			if x % 32 == 0 or y % 32 == 0:
+				img.set_pixel(x, y, Color(0.32, 0.30, 0.28))
+	return ImageTexture.create_from_image(img)
+
+func _make_brick_texture() -> ImageTexture:
+	var img := Image.create(128, 64, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.58, 0.22, 0.09))
+	for y in range(64):
+		var row := int(y / 16)
+		var offset := 16 if row % 2 == 1 else 0
+		for x in range(128):
+			if y % 16 == 0 or (x + offset) % 32 == 0:
+				img.set_pixel(x, y, Color(0.82, 0.80, 0.78))
+	return ImageTexture.create_from_image(img)
+
+func _make_facade_texture(wall_col: Color, ledge_col: Color, floors: int, cols: int) -> ImageTexture:
+	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+	img.fill(wall_col)
+	var fh := int(256.0 / floors)
+	var cw := int(256.0 / cols)
+	for f in range(floors):
+		var y0 := f * fh
+		for x in range(256):
+			for ly in range(y0 + fh - 6, y0 + fh):
+				img.set_pixel(x, ly, ledge_col)
+		for c in range(cols):
+			var wx := c * cw + int(cw * 0.22)
+			var wy := y0 + int(fh * 0.20)
+			var ww := int(cw * 0.56)
+			var wh := int(fh * 0.52)
+			for x in range(wx, wx + ww):
+				for y in range(wy, wy + wh):
+					if x == wx or x == wx + ww - 1 or y == wy or y == wy + wh - 1:
+						img.set_pixel(x, y, Color(0.92, 0.92, 0.90))
+					else:
+						img.set_pixel(x, y, Color(0.08, 0.25, 0.42))
+	return ImageTexture.create_from_image(img)
+
 func _build_sky_and_ground() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	var sky := Sky.new()
 	var mat := ProceduralSkyMaterial.new()
-	mat.sky_top_color = Color(0.15, 0.42, 0.85)
-	mat.sky_horizon_color = Color(0.72, 0.88, 0.98)
+	mat.sky_top_color = Color(0.12, 0.38, 0.82)
+	mat.sky_horizon_color = Color(0.76, 0.88, 0.98)
 	sky.sky_material = mat
 	e.sky = sky
 	e.background_mode = Environment.BG_SKY
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.fog_enabled = true
+	e.fog_light_color = Color(0.76, 0.88, 0.98)
+	e.fog_density = 0.004
 	env.environment = e
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -32, 0)
-	sun.light_energy = 1.2
+	sun.light_energy = 1.25
 	add_child(sun)
 
 	# Terrain base
-	_add_box(Vector3(200, 0.4, 170), Vector3(0, -0.2, 0), Color(0.25, 0.38, 0.08), true)
+	_add_box(Vector3(200, 0.4, 170), Vector3(0, -0.2, 0), Color(0.24, 0.38, 0.08), true)
 	# Asphalt Avenues (Main, North, South, Cross)
-	_add_box(Vector3(180, 0.05, 11), Vector3(0, 0.02, 4.5), Color(0.14, 0.14, 0.15), false)
-	_add_box(Vector3(180, 0.05, 10), Vector3(0, 0.02, -30), Color(0.14, 0.14, 0.15), false)
-	_add_box(Vector3(180, 0.05, 10), Vector3(0, 0.02, 34), Color(0.14, 0.14, 0.15), false)
-	_add_box(Vector3(11, 0.05, 150), Vector3(43, 0.02, 0), Color(0.14, 0.14, 0.15), false)
-	_add_box(Vector3(9, 0.05, 150), Vector3(-38, 0.02, 0), Color(0.14, 0.14, 0.15), false)
+	_add_box(Vector3(180, 0.05, 11), Vector3(0, 0.02, 4.5), Color(1, 1, 1), false, road_tex)
+	_add_box(Vector3(180, 0.05, 10), Vector3(0, 0.02, -30), Color(1, 1, 1), false, road_tex)
+	_add_box(Vector3(180, 0.05, 10), Vector3(0, 0.02, 34), Color(1, 1, 1), false, road_tex)
+	_add_box(Vector3(11, 0.05, 150), Vector3(43, 0.02, 0), Color(1, 1, 1), false, road_tex)
+	_add_box(Vector3(9, 0.05, 150), Vector3(-38, 0.02, 0), Color(1, 1, 1), false, road_tex)
 
 	# Sidewalks
-	_add_box(Vector3(180, 0.2, 5.5), Vector3(0, 0.1, -3.5), Color(0.48, 0.45, 0.42), true)
-	_add_box(Vector3(180, 0.2, 5.5), Vector3(0, 0.1, -37.5), Color(0.48, 0.45, 0.42), true)
-	_add_box(Vector3(180, 0.2, 5.5), Vector3(0, 0.1, 26.5), Color(0.48, 0.45, 0.42), true)
+	_add_box(Vector3(180, 0.2, 5.5), Vector3(0, 0.1, -3.5), Color(1, 1, 1), true, sidewalk_tex)
+	_add_box(Vector3(180, 0.2, 5.5), Vector3(0, 0.1, -37.5), Color(1, 1, 1), true, sidewalk_tex)
+	_add_box(Vector3(180, 0.2, 5.5), Vector3(0, 0.1, 26.5), Color(1, 1, 1), true, sidewalk_tex)
 
 func _build_city_grid() -> void:
-	# 1. Apna Ghar
-	_add_building("home", "Apna Ghar", Vector3(-56, 3.2, -10.5), Vector3(11, 6.4, 6.5), Color(0.99, 0.95, 0.78))
-	# 2. Sharma Villa
-	_add_building("sharma", "Sharma Villa", Vector3(-28, 3.5, -10.5), Vector3(10, 7.0, 6.5), Color(0.88, 0.95, 0.99))
-	# 3. Cricket Pitch
-	_add_building("cricket", "Gali Cricket Pitch", Vector3(0, 1.75, -9), Vector3(10, 3.5, 0.6), Color(0.82, 0.80, 0.78))
-	# 4. Raju Chai Tapri
+	var home_tex := _make_facade_texture(Color(0.99, 0.94, 0.78), Color(0.70, 0.35, 0.06), 2, 3)
+	var sharma_tex := _make_facade_texture(Color(0.88, 0.95, 0.99), Color(0.02, 0.41, 0.63), 2, 3)
+	var hosp_tex := _make_facade_texture(Color(0.97, 0.98, 0.99), Color(0.01, 0.52, 0.78), 3, 4)
+
+	_add_building("home", "Apna Ghar", Vector3(-56, 3.2, -10.5), Vector3(11, 6.4, 6.5), Color(1, 1, 1), home_tex)
+	_add_building("sharma", "Sharma Villa", Vector3(-28, 3.5, -10.5), Vector3(10, 7.0, 6.5), Color(1, 1, 1), sharma_tex)
+	_add_building("cricket", "Gali Cricket Pitch", Vector3(0, 1.75, -9), Vector3(10, 3.5, 0.6), Color(1, 1, 1), brick_tex)
 	_add_building("chai", "Raju Chai Tapri", Vector3(24, 1.75, -9), Vector3(6.5, 3.5, 3.0), Color(0.75, 0.42, 0.08))
-	# 5. Gupta Kirana
-	_add_building("kirana", "Gupta Kirana & Cyber Cafe", Vector3(62, 2.8, -10.5), Vector3(9.5, 5.6, 6), Color(0.99, 0.92, 0.54))
-	# 6. Vidyalaya / Metro Gate
-	_add_building("gate", "Vidyalaya / Metro Gate", Vector3(-18, 3.4, -44.5), Vector3(12, 6.8, 6), Color(0.6, 0.12, 0.12))
-	# 7. City Civil Hospital
-	_add_building("hospital", "City Civil Hospital (+)", Vector3(64, 4.1, -44.5), Vector3(14, 8.2, 7.5), Color(0.97, 0.98, 0.99))
+	_add_building("kirana", "Gupta Kirana & Cyber Cafe", Vector3(62, 2.8, -10.5), Vector3(9.5, 5.6, 6), Color(1, 1, 1), home_tex)
+	_add_building("gate", "Vidyalaya / Metro Gate", Vector3(-18, 3.4, -44.5), Vector3(12, 6.8, 6), Color(1, 1, 1), brick_tex)
+	_add_building("hospital", "City Civil Hospital (+)", Vector3(64, 4.1, -44.5), Vector3(14, 8.2, 7.5), Color(1, 1, 1), hosp_tex)
 	_add_box(Vector3(2.4, 0.65, 0.4), Vector3(64, 9.2, -41.0), Color(0.88, 0.15, 0.15), false)
 	_add_box(Vector3(0.65, 2.4, 0.4), Vector3(64, 9.2, -41.0), Color(0.88, 0.15, 0.15), false)
 
-	# Perimeter Apartment Blocks
-	var colors := [Color(0.84, 0.82, 0.80), Color(0.98, 0.90, 0.55), Color(0.73, 0.90, 0.99), Color(0.99, 0.80, 0.83)]
+	# Textured Apartment Complexes + Rooftop Water Tanks
+	var apt_t1 := _make_facade_texture(Color(0.88, 0.86, 0.84), Color(0.45, 0.42, 0.40), 4, 3)
+	var apt_t2 := _make_facade_texture(Color(0.98, 0.90, 0.60), Color(0.70, 0.35, 0.06), 4, 3)
 	for i in range(-3, 4):
 		var bx: float = i * 26.0
-		_add_box(Vector3(12, 14, 10), Vector3(bx, 7, -62), colors[abs(i) % 4], true)
-		_add_box(Vector3(11, 12, 9), Vector3(bx + 8, 6, 48), colors[(abs(i) + 1) % 4], true)
+		var tex := apt_t1 if abs(i) % 2 == 0 else apt_t2
+		_add_box(Vector3(12, 14, 10), Vector3(bx, 7, -62), Color(1, 1, 1), true, tex)
+		_add_box(Vector3(1.4, 1.5, 1.4), Vector3(bx - 3, 14.75, -62), Color(0.1, 0.1, 0.12), false)
+		_add_box(Vector3(11, 12, 9), Vector3(bx + 8, 6, 48), Color(1, 1, 1), true, tex)
 
-func _add_building(id: String, label: String, pos: Vector3, size: Vector3, color: Color) -> void:
-	_add_box(size, pos, color, true)
+func _add_building(id: String, label: String, pos: Vector3, size: Vector3, color: Color, tex: Texture2D = null) -> void:
+	_add_box(size, pos, color, true, tex)
 	var lbl := Label3D.new()
 	lbl.text = label
 	lbl.position = Vector3(pos.x, pos.y + size.y * 0.5 + 1.1, pos.z + size.z * 0.5)
@@ -97,7 +169,7 @@ func _add_building(id: String, label: String, pos: Vector3, size: Vector3, color
 	add_child(lbl)
 	buildings.append({"id": id, "label": label, "pos": Vector3(pos.x, 0, pos.z + size.z * 0.5 + 2.0)})
 
-func _add_box(size: Vector3, pos: Vector3, color: Color, solid: bool) -> void:
+func _add_box(size: Vector3, pos: Vector3, color: Color, solid: bool, tex: Texture2D = null) -> void:
 	var body := StaticBody3D.new()
 	body.position = pos
 	var mesh := MeshInstance3D.new()
@@ -105,6 +177,8 @@ func _add_box(size: Vector3, pos: Vector3, color: Color, solid: bool) -> void:
 	box.size = size
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
+	if tex:
+		mat.albedo_texture = tex
 	box.material = mat
 	mesh.mesh = box
 	body.add_child(mesh)
@@ -156,30 +230,76 @@ func _spawn_npcs() -> void:
 		add_child(root)
 		npcs.append({"id": d["id"], "name": d["name"], "node": root, "q_lbl": q_lbl})
 
-func _spawn_traffic() -> void:
-	auto_rickshaw = Node3D.new()
-	var ab := MeshInstance3D.new()
+func _create_detailed_car(col: Color) -> Node3D:
+	var glb := _try_load_glb("res://assets/models/car.glb")
+	if glb:
+		return glb
+	var car := Node3D.new()
+	var body := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(2.8, 1.5, 1.4)
-	var amat := StandardMaterial3D.new()
-	amat.albedo_color = Color(0.95, 0.78, 0.1)
-	bm.material = amat
-	ab.mesh = bm
-	ab.position = Vector3(0, 0.85, 0)
-	auto_rickshaw.add_child(ab)
+	bm.size = Vector3(1.85, 0.72, 4.1)
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = col
+	bm.material = bmat
+	body.mesh = bm
+	body.position = Vector3(0, 0.62, 0)
+	car.add_child(body)
+
+	var cabin := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(1.56, 0.56, 2.1)
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color(0.08, 0.12, 0.2)
+	cm.material = cmat
+	cabin.mesh = cm
+	cabin.position = Vector3(0, 1.24, -0.1)
+	car.add_child(cabin)
+
+	for wx in [-0.9, 0.9]:
+		for wz in [-1.25, 1.25]:
+			var w := MeshInstance3D.new()
+			var wm := CylinderMesh.new()
+			wm.top_radius = 0.34
+			wm.bottom_radius = 0.34
+			wm.height = 0.24
+			var wmat := StandardMaterial3D.new()
+			wmat.albedo_color = Color(0.1, 0.1, 0.1)
+			wm.material = wmat
+			w.mesh = wm
+			w.rotation_degrees = Vector3(0, 0, 90)
+			w.position = Vector3(wx, 0.34, wz)
+			car.add_child(w)
+	return car
+
+func _spawn_traffic() -> void:
+	var glb_auto := _try_load_glb("res://assets/models/auto.glb")
+	if glb_auto:
+		auto_rickshaw = glb_auto
+	else:
+		auto_rickshaw = Node3D.new()
+		var ab := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(2.8, 0.85, 1.4)
+		var amat := StandardMaterial3D.new()
+		amat.albedo_color = Color(0.08, 0.5, 0.24)
+		bm.material = amat
+		ab.mesh = bm
+		ab.position = Vector3(0, 0.65, 0)
+		auto_rickshaw.add_child(ab)
+
+		var hood := MeshInstance3D.new()
+		var hm := BoxMesh.new()
+		hm.size = Vector3(2.2, 0.9, 1.35)
+		var hmat := StandardMaterial3D.new()
+		hmat.albedo_color = Color(0.95, 0.78, 0.1)
+		hm.material = hmat
+		hood.mesh = hm
+		hood.position = Vector3(-0.1, 1.45, 0)
+		auto_rickshaw.add_child(hood)
 	auto_rickshaw.position = Vector3(auto_x, 0.02, 6.2)
 	add_child(auto_rickshaw)
 
-	traffic_car = Node3D.new()
-	var cb := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(1.8, 1.35, 3.9)
-	var cmat := StandardMaterial3D.new()
-	cmat.albedo_color = Color(0.86, 0.15, 0.15)
-	cm.material = cmat
-	cb.mesh = cm
-	cb.position = Vector3(0, 0.75, 0)
-	traffic_car.add_child(cb)
+	traffic_car = _create_detailed_car(Color(0.86, 0.15, 0.15))
 	traffic_car.position = Vector3(45.5, 0.02, car_z)
 	add_child(traffic_car)
 

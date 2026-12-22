@@ -1,0 +1,8 @@
+6d3b77f294a95ad2bb592a87da89201d
+::res://::1797971116
+::res://scenes/::1797970963
+Main.tscn::PackedScene::5298021983765346685::1797971118::0::1::::<><><>0<>0<><>::uid://2hr015tw40kl::::res://scripts/MohallaWorld.gd<>uid://dvu74kkyh4wo1::::res://scripts/Player.gd
+::res://scripts/::1797971106
+GameState.gd::GDScript::2758200557913436417::1797970917::0::1::::<>Node<><>0<>0<><>::
+MohallaWorld.gd::GDScript::1910627669075022827::1797970949::0::1::::<>Node3D<><>0<>0<><>::
+Player.gd::GDScript::8676510596133463462::1797970927::0::1::::<>CharacterBody3D<><>0<>0<><>::
