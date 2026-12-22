@@ -13,7 +13,9 @@ import {
 import type { GameState, NpcId, PlayerPosition } from '../types/game';
 import { sound } from '../utils/sound';
 import {
+  makeApartmentFacadeTexture,
   makeAsphaltTexture,
+  makeBrickWallTexture,
   makeSidewalkTexture,
   makeSignTexture,
 } from '../utils/streetTextures';
@@ -55,6 +57,13 @@ interface AmbientWalker {
   min: number;
   max: number;
   phase: number;
+}
+
+interface ColliderBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
 }
 
 function getAgeHeightScale(age: number): number {
@@ -280,8 +289,61 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
     const windowMeshes: THREE.Mesh[] = [];
     const lampLights: THREE.PointLight[] = [];
     const steamParticles: THREE.Mesh[] = [];
+    const colliders: ColliderBox[] = [];
 
-    buildOpenWorldMohalla3D(scene, windowMeshes, lampLights, steamParticles);
+    // Open Sky Gradient Dome + Clouds
+    const skyUniforms = {
+      topColor: { value: new THREE.Color(0x1d4ed8) },
+      bottomColor: { value: new THREE.Color(0xbae6fd) },
+    };
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(165, 20, 14),
+      new THREE.ShaderMaterial({
+        uniforms: skyUniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 topColor;
+          uniform vec3 bottomColor;
+          varying vec3 vWorldPos;
+          void main() {
+            float h = normalize(vWorldPos).y;
+            gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), 0.6), 0.0)), 1.0);
+          }
+        `,
+      })
+    );
+    scene.add(skyDome);
+
+    // Drifting 3D Clouds
+    const clouds: THREE.Group[] = [];
+    const cloudMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+    });
+    for (let c = 0; c < 10; c++) {
+      const cg = new THREE.Group();
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(3.5 + p * 0.8, 7, 6), cloudMat);
+        puff.scale.set(1.8, 0.55, 1.1);
+        puff.position.set((p - 1) * 3.8, (p % 2) * 0.6, 0);
+        cg.add(puff);
+      }
+      cg.position.set(-70 + c * 16, 34 + (c % 3) * 4, -40 + (c % 4) * 24);
+      scene.add(cg);
+      clouds.push(cg);
+    }
+
+    buildOpenWorldMohalla3D(scene, windowMeshes, lampLights, steamParticles, colliders);
 
     // Moving Traffic Vehicles (Auto-Rickshaw + Sedan Car)
     const autoRickshaw = createAutoRickshaw();
@@ -418,7 +480,21 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
 
       if (g.timeOfDay !== lastTimeOfDay) {
         lastTimeOfDay = g.timeOfDay;
-        applyTimeLighting(scene, hemiLight, sunLight, windowMeshes, lampLights, g.timeOfDay);
+        applyTimeLighting(
+          scene,
+          skyUniforms,
+          hemiLight,
+          sunLight,
+          windowMeshes,
+          lampLights,
+          g.timeOfDay
+        );
+      }
+
+      // Drift Clouds
+      for (const cl of clouds) {
+        cl.position.x += dt * 0.9;
+        if (cl.position.x > 100) cl.position.x = -100;
       }
 
       if (accidentCooldownRef.current > 0) {
@@ -530,8 +606,27 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         const len = Math.hypot(moveX, moveZ) || 1;
         const nx = moveX / len;
         const nz = moveZ / len;
-        pos.x = Math.max(WORLD_MIN_X, Math.min(WORLD_MAX_X, pos.x + nx * speed * dt));
-        pos.y = Math.max(WORLD_MIN_Z, Math.min(WORLD_MAX_Z, pos.y + nz * speed * dt));
+        const r = 0.55;
+        const tryX = Math.max(WORLD_MIN_X, Math.min(WORLD_MAX_X, pos.x + nx * speed * dt));
+        let blockedX = false;
+        for (const c of colliders) {
+          if (tryX + r > c.minX && tryX - r < c.maxX && pos.y + r > c.minZ && pos.y - r < c.maxZ) {
+            blockedX = true;
+            break;
+          }
+        }
+        if (!blockedX) pos.x = tryX;
+
+        const tryZ = Math.max(WORLD_MIN_Z, Math.min(WORLD_MAX_Z, pos.y + nz * speed * dt));
+        let blockedZ = false;
+        for (const c of colliders) {
+          if (pos.x + r > c.minX && pos.x - r < c.maxX && tryZ + r > c.minZ && tryZ - r < c.maxZ) {
+            blockedZ = true;
+            break;
+          }
+        }
+        if (!blockedZ) pos.y = tryZ;
+
         walkPhaseRef.current += dt * 11;
 
         stepCooldownRef.current -= dt;
@@ -931,17 +1026,59 @@ function createAutoRickshaw(): THREE.Group {
 
 function createSedanCar(colorHex: number): THREE.Group {
   const car = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(3.8, 0.85, 1.75),
-    new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45 })
-  );
-  body.position.set(0, 0.6, 0);
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(2.1, 0.68, 1.5),
-    new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45 })
-  );
-  cabin.position.set(-0.1, 1.32, 0);
-  car.add(body, cabin);
+  const bodyMat = new THREE.MeshLambertMaterial({ color: colorHex });
+  const glassMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+  const bumperMat = new THREE.MeshLambertMaterial({ color: 0x27272a });
+  const tireMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
+  const rimMat = new THREE.MeshLambertMaterial({ color: 0xd4d4d8 });
+
+  // Lower chassis + hood + trunk
+  const lower = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.72, 1.82), bodyMat);
+  lower.position.set(0, 0.62, 0);
+  car.add(lower);
+
+  // Front & rear bumpers
+  const fBump = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 1.88), bumperMat);
+  fBump.position.set(2.05, 0.42, 0);
+  const rBump = fBump.clone();
+  rBump.position.set(-2.05, 0.42, 0);
+  car.add(fBump, rBump);
+
+  // Cabin + tinted windows
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.64, 1.56), bodyMat);
+  cabin.position.set(-0.15, 1.28, 0);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.48, 1.6), glassMat);
+  glass.position.set(-0.15, 1.26, 0);
+  car.add(cabin, glass);
+
+  // Headlights & Taillights
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  for (const lz of [-0.62, 0.62]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.32), headMat);
+    hl.position.set(2.04, 0.72, lz);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.32), tailMat);
+    tl.position.set(-2.04, 0.72, lz);
+    car.add(hl, tl);
+  }
+
+  // 4 Wheels with silver rims
+  const wheelPositions: Array<[number, number]> = [
+    [1.25, 0.88],
+    [1.25, -0.88],
+    [-1.25, 0.88],
+    [-1.25, -0.88],
+  ];
+  for (const [wx, wz] of wheelPositions) {
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12), tireMat);
+    tire.rotation.x = Math.PI / 2;
+    tire.position.set(wx, 0.34, wz);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.26, 8), rimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(wx, 0.34, wz);
+    car.add(tire, rim);
+  }
+
   return car;
 }
 
@@ -995,8 +1132,37 @@ function buildOpenWorldMohalla3D(
   scene: THREE.Scene,
   windowMeshes: THREE.Mesh[],
   lampLights: THREE.PointLight[],
-  steamParticles: THREE.Mesh[]
+  steamParticles: THREE.Mesh[],
+  colliders: ColliderBox[]
 ) {
+  const addSolidBox = (
+    w: number,
+    h: number,
+    d: number,
+    color: number,
+    x: number,
+    y: number,
+    z: number,
+    solid = true,
+    tex?: THREE.CanvasTexture
+  ) => {
+    const mat = tex
+      ? new THREE.MeshLambertMaterial({ map: tex })
+      : new THREE.MeshLambertMaterial({ color });
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    scene.add(m);
+    if (solid) {
+      colliders.push({
+        minX: x - w / 2,
+        maxX: x + w / 2,
+        minZ: z - d / 2,
+        maxZ: z + d / 2,
+      });
+    }
+    return m;
+  };
+
   const addBox = (
     w: number,
     h: number,
@@ -1005,15 +1171,18 @@ function buildOpenWorldMohalla3D(
     x: number,
     y: number,
     z: number
-  ) => {
-    const m = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshLambertMaterial({ color })
-    );
-    m.position.set(x, y, z);
-    scene.add(m);
-    return m;
-  };
+  ) => addSolidBox(w, h, d, color, x, y, z, false);
+
+  const brickTex = makeBrickWallTexture();
+  const homeTex = makeApartmentFacadeTexture('#fef3c7', '#b45309', 2, 3);
+  const sharmaTex = makeApartmentFacadeTexture('#e0f2fe', '#0369a1', 2, 3);
+  const hospitalTex = makeApartmentFacadeTexture('#f8fafc', '#0284c7', 3, 4);
+  const aptTextures = [
+    makeApartmentFacadeTexture('#e7e5e4', '#78716c', 4, 3),
+    makeApartmentFacadeTexture('#fde68a', '#b45309', 4, 3),
+    makeApartmentFacadeTexture('#cbd5e1', '#475569', 5, 4),
+    makeApartmentFacadeTexture('#fecdd3', '#be123c', 4, 3),
+  ];
 
   const addSign = (
     text: string,
@@ -1034,8 +1203,8 @@ function buildOpenWorldMohalla3D(
     scene.add(sign);
   };
 
-  // 1. Apna Ghar (-56, -10)
-  addBox(11, 6.4, 6.5, 0xfef3c7, -56, 3.2, -10.5);
+  // 1. Apna Ghar (-56, -10.5)
+  addSolidBox(11, 6.4, 6.5, 0xfef3c7, -56, 3.2, -10.5, true, homeTex);
   addBox(11.5, 0.4, 7, 0xb45309, -56, 6.6, -10.5);
   addBox(6.5, 0.25, 1.6, 0x78350f, -56, 3.2, -6.5);
   addBox(1.8, 3.0, 0.2, 0x7c2d12, -56, 1.6, -7.2);
@@ -1047,19 +1216,20 @@ function buildOpenWorldMohalla3D(
   hw.position.set(-59, 2.2, -7.2);
   scene.add(hw);
   windowMeshes.push(hw);
-  addBox(1.4, 0.5, 0.55, 0x047857, -52.5, 0.65, -6.2); // Scooter
-  addBox(0.55, 1.4, 0.55, 0xdc2626, -61.5, 0.8, -5.8); // Red Postbox
+  addSolidBox(1.4, 0.5, 0.55, 0x047857, -52.5, 0.65, -6.2, true);
+  addBox(0.55, 1.4, 0.55, 0xdc2626, -61.5, 0.8, -5.8);
 
-  // 2. Sharma-ji Ka Ghar (-28, -10)
-  addBox(10, 7.0, 6.5, 0xe0f2fe, -28, 3.5, -10.5);
+  // 2. Sharma-ji Ka Ghar (-28, -10.5)
+  addSolidBox(10, 7.0, 6.5, 0xe0f2fe, -28, 3.5, -10.5, true, sharmaTex);
   addBox(10.5, 0.4, 7, 0x0369a1, -28, 7.2, -10.5);
   addSign('SHARMA VILLA', '99%ile CLUB', '#0369a1', '#ffffff', -28, 5.5, -7.15, 4.8, 1.3);
   const parkedCar = createSedanCar(0x1d4ed8);
   parkedCar.position.set(-28, 0.02, -5.5);
   scene.add(parkedCar);
+  colliders.push({ minX: -30.1, maxX: -25.9, minZ: -6.5, maxZ: -4.5 });
 
   // 3. Gali Cricket Pitch (0, -9)
-  addBox(10, 3.5, 0.6, 0xd6d3d1, 0, 1.75, -9);
+  addSolidBox(10, 3.5, 0.6, 0xd6d3d1, 0, 1.75, -9, true, brickTex);
   addSign('GALI CRICKET PITCH', 'WINDOW BREAK = ₹50 FINE', '#3f3f46', '#fde047', 0, 2.7, -8.65, 4.6, 1.0);
   for (let s = -0.35; s <= 0.35; s += 0.35) {
     addBox(0.08, 1.3, 0.08, 0xffffff, s, 0.85, -8.1);
@@ -1068,7 +1238,7 @@ function buildOpenWorldMohalla3D(
 
   // 4. Raju Chai Tapri (24, -9)
   addBox(6.8, 0.22, 4.2, 0xb45309, 24, 3.5, -9.2);
-  addBox(6.2, 1.2, 2.2, 0xd97706, 24, 0.7, -8.8);
+  addSolidBox(6.2, 1.2, 2.2, 0xd97706, 24, 0.7, -8.8, true);
   addSign('राजू चाय टपरी • CHAI', 'ADRAK CHAI ₹10', '#92400e', '#fef08a', 24, 4.1, -7.1, 4.8, 1.2);
   addBox(0.55, 0.45, 0.55, 0xef4444, 22.4, 0.42, -6.5);
   addBox(0.55, 0.45, 0.55, 0x3b82f6, 25.6, 0.42, -6.5);
@@ -1082,36 +1252,42 @@ function buildOpenWorldMohalla3D(
     steamParticles.push(sp);
   }
 
-  // 5. Gupta Kirana & Cyber Cafe (62, -10)
-  addBox(9.5, 5.6, 6, 0xfef08a, 62, 2.8, -10.5);
+  // 5. Gupta Kirana & Cyber Cafe (62, -10.5)
+  addSolidBox(9.5, 5.6, 6, 0xfef08a, 62, 2.8, -10.5, true, homeTex);
   addBox(9.8, 0.9, 1.5, 0xdc2626, 62, 4.6, -7.0);
   addSign('गुप्ता किराना & CYBER CAFE', 'HISAAB • MARKET • JOBS', '#b91c1c', '#ffffff', 62, 5.9, -7.35, 5.8, 1.4);
 
-  // 6. School / Coaching / Metro Gate (-18, -44)
-  addBox(12, 6.8, 6, 0x991b1b, -18, 3.4, -44.5);
+  // 6. School / Coaching / Metro Gate (-18, -44.5)
+  addSolidBox(12, 6.8, 6, 0x991b1b, -18, 3.4, -44.5, true, brickTex);
   addBox(3.2, 3.6, 0.3, 0x0c0a09, -18, 1.9, -41.4);
   addSign('VIDYALAYA / METRO GATE', 'STUDY • WORK • GRIND', '#1e293b', '#38bdf8', -18, 5.6, -41.3, 6.0, 1.5);
 
-  // 7. City Civil Hospital (64, -44) with Red Cross + Ambulance!
-  addBox(14, 8.2, 7.5, 0xf8fafc, 64, 4.1, -44.5);
+  // 7. City Civil Hospital (64, -44.5)
+  addSolidBox(14, 8.2, 7.5, 0xf8fafc, 64, 4.1, -44.5, true, hospitalTex);
   addBox(14.5, 0.5, 8, 0x0284c7, 64, 8.4, -44.5);
   addSign('CITY CIVIL HOSPITAL', '24x7 EMERGENCY • +', '#ffffff', '#dc2626', 64, 6.2, -40.6, 6.4, 1.6);
-  // Red Cross on Hospital Roof
   addBox(2.4, 0.65, 0.4, 0xdc2626, 64, 9.6, -41.0);
   addBox(0.65, 2.4, 0.4, 0xdc2626, 64, 9.6, -41.0);
-  // Ambulance parked outside
   const amb = createSedanCar(0xffffff);
   amb.position.set(54, 0.02, -39);
   scene.add(amb);
+  colliders.push({ minX: 51.9, maxX: 56.1, minZ: -40.0, maxZ: -38.0 });
 
-  // Background City Apartment Blocks (GTA Skyline Feel)
-  const blockColors = [0xd6d3d1, 0xfde68a, 0xbae6fd, 0xfecdd3];
+  // Realistic Textured Indian Apartment Complexes with Rooftop Sintex Tanks!
   for (let bx = -78; bx <= 78; bx += 26) {
-    addBox(12, 11 + ((Math.abs(bx) * 3) % 7), 10, blockColors[Math.abs(bx) % 4], bx, 6, -62);
-    addBox(11, 9 + ((Math.abs(bx) * 5) % 6), 9, blockColors[(Math.abs(bx) + 1) % 4], bx + 8, 5, 48);
+    const texA = aptTextures[Math.abs(bx) % 4];
+    const texB = aptTextures[(Math.abs(bx) + 1) % 4];
+    const hA = 12 + ((Math.abs(bx) * 3) % 7);
+    const hB = 10 + ((Math.abs(bx) * 5) % 6);
+    addSolidBox(12, hA, 10, 0xffffff, bx, hA / 2, -62, true, texA);
+    addBox(12.4, 0.5, 10.4, 0x57534e, bx, hA + 0.25, -62); // Roof parapet
+    addBox(1.4, 1.5, 1.4, 0x18181b, bx - 3, hA + 1.0, -62); // Black Sintex tank!
+
+    addSolidBox(11, hB, 9, 0xffffff, bx + 8, hB / 2, 48, true, texB);
+    addBox(11.4, 0.5, 9.4, 0x57534e, bx + 8, hB + 0.25, 48);
+    addBox(1.4, 1.5, 1.4, 0x0284c7, bx + 10, hB + 1.0, 48);
   }
 
-  // Streetlamps along Main Avenue & North Avenue
   for (let lx = -72; lx <= 72; lx += 24) {
     for (const lz of [-0.6, -34.5]) {
       addBox(0.22, 5.6, 0.22, 0x44403c, lx, 2.8, lz);
@@ -1129,13 +1305,12 @@ function buildOpenWorldMohalla3D(
     }
   }
 
-  // Trees across the city
   for (let tx = -75; tx <= 75; tx += 25) {
     for (const tz of [-17, 18, 39]) {
       addBox(0.5, 2.8, 0.5, 0x573b26, tx, 1.4, tz);
       const crown = new THREE.Mesh(
         new THREE.DodecahedronGeometry(2.2, 0),
-        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 })
+        new THREE.MeshLambertMaterial({ color: 0x15803d })
       );
       crown.position.set(tx, 3.8, tz);
       scene.add(crown);
@@ -1145,45 +1320,52 @@ function buildOpenWorldMohalla3D(
 
 function applyTimeLighting(
   scene: THREE.Scene,
+  skyUniforms: { topColor: { value: THREE.Color }; bottomColor: { value: THREE.Color } },
   hemi: THREE.HemisphereLight,
   sun: THREE.DirectionalLight,
   windows: THREE.Mesh[],
   lamps: THREE.PointLight[],
   timeOfDay: GameState['timeOfDay']
 ) {
-  let skyHex = 0x7dd3fc;
-  let sunIntensity = 1.35;
+  let topHex = 0x1d4ed8;
+  let botHex = 0xbae6fd;
+  let sunIntensity = 1.3;
   let sunColor = 0xfff3d6;
-  let hemiIntensity = 0.85;
+  let hemiIntensity = 0.9;
   let lampIntensity = 0;
   let winEmissive = 0x000000;
 
   if (timeOfDay === 'morning') {
-    skyHex = 0x93c5fd;
+    topHex = 0x2563eb;
+    botHex = 0xfde68a;
     sunColor = 0xfef08a;
     sunIntensity = 1.25;
   } else if (timeOfDay === 'afternoon') {
-    skyHex = 0x38bdf8;
+    topHex = 0x0284c7;
+    botHex = 0xe0f2fe;
     sunColor = 0xffffff;
-    sunIntensity = 1.5;
+    sunIntensity = 1.45;
   } else if (timeOfDay === 'evening') {
-    skyHex = 0xea580c;
+    topHex = 0x4c1d95;
+    botHex = 0xf97316;
     sunColor = 0xfb923c;
     sunIntensity = 0.95;
     hemiIntensity = 0.55;
     lampIntensity = 2.5;
     winEmissive = 0xfde047;
   } else {
-    skyHex = 0x0f172a;
+    topHex = 0x020617;
+    botHex = 0x1e1b4b;
     sunColor = 0x93c5fd;
     sunIntensity = 0.35;
-    hemiIntensity = 0.3;
+    hemiIntensity = 0.35;
     lampIntensity = 4.5;
     winEmissive = 0xfef08a;
   }
 
-  scene.background = new THREE.Color(skyHex);
-  scene.fog = new THREE.Fog(skyHex, 36, 115);
+  skyUniforms.topColor.value.setHex(topHex);
+  skyUniforms.bottomColor.value.setHex(botHex);
+  scene.fog = new THREE.Fog(botHex, 42, 130);
   sun.color.setHex(sunColor);
   sun.intensity = sunIntensity;
   hemi.intensity = hemiIntensity;
