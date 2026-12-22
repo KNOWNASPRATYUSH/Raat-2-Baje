@@ -38,6 +38,10 @@ func _ready() -> void:
 	_spawn_ambient_walkers()
 	_spawn_traffic()
 	_build_minimap()
+	$HUD/TopLeftCard.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$HUD/QuestBanner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$HUD/ControlsHint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$HUD/InteractPrompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	player.interact_pressed.connect(_on_interact)
 	close_btn.pressed.connect(_close_dialog)
 	dialog_panel.visible = false
@@ -440,6 +444,7 @@ func _spawn_traffic() -> void:
 func _build_minimap() -> void:
 	var hud := $HUD
 	var panel := Panel.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	panel.offset_left = -155
 	panel.offset_top = -135
@@ -467,18 +472,20 @@ func _process(delta: float) -> void:
 		n["node"].look_at(Vector3(player.global_position.x, 0.2, player.global_position.z), Vector3.UP, true)
 
 	for w in walkers:
-		w["x"] += w["dir"] * delta * 1.6
-		if w["x"] > 70.0:
-			w["x"] = 70.0
+		var wx: float = float(w["x"]) + float(w["dir"]) * delta * 1.6
+		if wx > 70.0:
+			wx = 70.0
 			w["dir"] = -1.0
-		elif w["x"] < -70.0:
-			w["x"] = -70.0
+		elif wx < -70.0:
+			wx = -70.0
 			w["dir"] = 1.0
-		w["phase"] += delta * 8.0
-		var sw := sin(w["phase"]) * 0.5
+		w["x"] = wx
+		var ph: float = float(w["phase"]) + delta * 8.0
+		w["phase"] = ph
+		var sw: float = sin(ph) * 0.5
 		var rig: Dictionary = w["rig"]
-		rig["root"].position = Vector3(w["x"], 0.2, w["z"])
-		rig["root"].rotation.y = PI * 0.5 if w["dir"] > 0 else -PI * 0.5
+		rig["root"].position = Vector3(wx, 0.2, float(w["z"]))
+		rig["root"].rotation.y = PI * 0.5 if float(w["dir"]) > 0.0 else -PI * 0.5
 		rig["l_leg"].rotation.x = sw
 		rig["r_leg"].rotation.x = -sw
 		rig["l_arm"].rotation.x = -sw * 0.7
@@ -504,8 +511,8 @@ func _process(delta: float) -> void:
 				_open_hospital_dialog(1500, "Traffic Accident! You got hit and rushed to City Civil Hospital.")
 
 	if minimap_player_dot:
-		var mx := clampf((player.global_position.x + 85.0) / 170.0, 0.0, 1.0) * 132.0
-		var mz := clampf((player.global_position.z + 70.0) / 140.0, 0.0, 1.0) * 112.0
+		var mx: float = clampf((player.global_position.x + 85.0) / 170.0, 0.0, 1.0) * 132.0
+		var mz: float = clampf((player.global_position.z + 70.0) / 140.0, 0.0, 1.0) * 112.0
 		minimap_player_dot.position = Vector2(mx, mz)
 
 	_update_nearby()

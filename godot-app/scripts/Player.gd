@@ -26,6 +26,8 @@ var left_arm: Node3D
 var right_arm: Node3D
 
 func _ready() -> void:
+	rotation.y = yaw
+	head_pivot.rotation.x = pitch
 	_build_articulated_body()
 	_update_camera_mode()
 	_update_height_scale()
@@ -100,10 +102,11 @@ func _update_camera_mode() -> void:
 	body_mesh.visible = not is_pov
 	emit_signal("camera_toggled", is_pov)
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if paused:
+		dragging = false
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+	if event is InputEventMouseButton and (event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT):
 		dragging = event.pressed
 	elif event is InputEventMouseMotion and dragging:
 		yaw -= event.relative.x * MOUSE_SENS
