@@ -1,32 +1,30 @@
-# React + TypeScript + Vite
+# Log Kya Kahenge
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+**Log Kya Kahenge** is a narrative-driven Indian middle-class life simulator built with React, TypeScript, Tailwind CSS, and Vite.
 
-Currently, two official plugins are available:
+Guide your character from age 5 to age 40—navigating school uniforms, gali cricket, board exams, coaching pressure, college friendships, office politics, family expectations, marriage, EMIs, and fatherhood.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
 
-## React Compiler
+- **Customizable Identity & Avatar**: Choose your name, hometown tier (Small Town, Tier-2, Metro), family background (Govt. Clerk, Small Shopkeeper, Private-Sector), childhood mindset (*Sanskari*, *Jugaadu*, *Baaghi*), skin tone, hairstyle, hair/outfit colors, and glasses.
+- **Branching Life Timeline (Ages 5–40)**: 19 milestone ages with narrative branches based on your family background, 10th-board stream (*Science*, *Commerce*, *Arts*), and career path (*IT/Corporate*, *Startup*, *Govt. Exam Prep*, *Family Business*).
+- **Stat-Gated Choices & Dynamic Crises**: Choices gated by *Skill*, *Duniya-daari* (Street Smarts), and *Sukoon* (Mental Peace), plus burnout/health crises and slice-of-life random events.
+- **Stage-Aware Daily Actions**: Spend Action Points each chapter on age-appropriate routines to balance Health, Sukoon, Skill, Duniya-daari, Izzat, Savings (₹), and relationships.
+- **Achievements & Hall of Lives**: 12 unlockable milestones and persistent local history of past playthroughs.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Tech Stack
 
-## Expanding the Oxlint configuration
+- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Lucide React
+- **Build & Lint**: Vite, Oxlint
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Local Development
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## License
+
+**Proprietary — All Rights Reserved.**  
+Copyright © 2026 Pratyush Yadav. See [LICENSE](./LICENSE) for full terms. Unauthorized copying, modification, distribution, or commercial use is strictly prohibited.
