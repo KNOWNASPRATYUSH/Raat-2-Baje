@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { sound } from '../utils/sound';
 
 interface CricketMiniGameProps {
   onResult: (hit: 'six' | 'window') => void;
@@ -42,9 +43,11 @@ export const CricketMiniGame: React.FC<CricketMiniGameProps> = ({ onResult, onCl
     setSwung(true);
     const p = posRef.current;
     if (p >= 40 && p <= 60) {
+      sound.playBatHit(true);
       setResultText('CHHAKKA! Clean sixer over the wall!');
       setTimeout(() => onResult('six'), 900);
     } else {
+      sound.playBatHit(false);
       setResultText('TINK! Straight into Uncle Verma’s window!');
       setTimeout(() => onResult('window'), 900);
     }

@@ -23,14 +23,17 @@ import {
   Sunset,
   Trophy,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { AvatarCanvas } from './components/AvatarCanvas';
 import { BirthSetup } from './components/BirthSetup';
 import { CricketMiniGame } from './components/CricketMiniGame';
-import { MohallaCanvas, type NearbyTarget } from './components/MohallaCanvas';
+import { Mohalla3DCanvas, type NearbyTarget } from './components/Mohalla3DCanvas';
 import { StatBar } from './components/StatBar';
 import { SummaryScreen } from './components/SummaryScreen';
+import { sound } from './utils/sound';
 import { ACHIEVEMENTS } from './data/achievements';
 import type { StreetNpc } from './data/world';
 import {
@@ -67,6 +70,7 @@ export function App() {
   const [homeMenuOpen, setHomeMenuOpen] = useState(false);
   const [cricketOpen, setCricketOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [mobileDir, setMobileDir] = useState({ dx: 0, dy: 0 });
 
@@ -245,6 +249,20 @@ export function App() {
               {ACHIEVEMENTS.length}
             </span>
 
+            <button
+              type="button"
+              onClick={() => {
+                const next = !muted;
+                sound.muted = next;
+                setMuted(next);
+              }}
+              title={muted ? 'Unmute Sound' : 'Mute Sound'}
+              aria-label={muted ? 'Unmute Sound' : 'Mute Sound'}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 transition cursor-pointer"
+            >
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+
             {device !== 'phone' && (
               <button
                 type="button"
@@ -288,14 +306,14 @@ export function App() {
           </div>
           <span className="text-[11px] text-stone-400">
             {device === 'pc'
-              ? 'WASD / Arrows or Click to Walk • E / Space to Interact'
-              : 'Tap street to walk • Use D-Pad & Interact button below'}
+              ? 'WASD / Arrows or Click to Walk • Drag to Look 3D • E / Space to Interact'
+              : 'Tap street to walk • Drag to Look 3D • Use D-Pad & Interact below'}
           </span>
         </div>
 
-        {/* 2D INDIAN STREET CANVAS */}
+        {/* 3D INDIAN STREET CANVAS */}
         <div className="relative">
-          <MohallaCanvas
+          <Mohalla3DCanvas
             game={game}
             questNpcId={currentEvent.questNpc}
             paused={paused}
@@ -636,7 +654,11 @@ export function App() {
                         disabled={locked}
                         onClick={() => {
                           setActiveQuestOpen(false);
-                          setGame(applyChoice(game, choice));
+                          const next = applyChoice(game, choice);
+                          if (next.pendingOutcome?.newAchievements?.length) {
+                            sound.playChime();
+                          }
+                          setGame(next);
                         }}
                         className={`w-full text-left p-4 rounded-2xl border transition group ${
                           locked
