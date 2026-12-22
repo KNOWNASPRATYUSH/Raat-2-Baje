@@ -261,7 +261,7 @@ CaughtEvent.OnClientEvent:Connect(function()
 end)
 
 -- Themed Lobby Mode Selector (Room 100 Briefing)
-if game.PrivateServerId == "" then
+if not Remotes:WaitForChild("IsPrivateServer").Value then
 	local modePanel = Instance.new("Frame")
 	modePanel.Size = UDim2.new(0, 380, 0, 260)
 	modePanel.Position = UDim2.new(0.5, -190, 0.5, -130)

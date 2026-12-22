@@ -6,7 +6,10 @@ local DataStoreService = game:GetService("DataStoreService")
 local TeleportService = game:GetService("TeleportService")
 local RunService = game:GetService("RunService")
 
-local SaveStore = DataStoreService:GetDataStore("Raat2Baje_v1")
+local SaveStore = nil
+pcall(function()
+	SaveStore = DataStoreService:GetDataStore("Raat2Baje_v1")
+end)
 
 -- REPLACE THESE WITH YOUR REAL IDS FROM create.roblox.com
 local PRODUCT_IDS = {
@@ -48,6 +51,11 @@ OpenShopEvent.Parent = Remotes
 local CaughtEvent = Instance.new("RemoteEvent")
 CaughtEvent.Name = "PlayerCaught"
 CaughtEvent.Parent = Remotes
+
+local IsPrivateServer = Instance.new("BoolValue")
+IsPrivateServer.Name = "IsPrivateServer"
+IsPrivateServer.Value = (game.PrivateServerId ~= "")
+IsPrivateServer.Parent = Remotes
 
 local function setupPlayer(player)
 	local leaderstats = Instance.new("Folder")
@@ -96,12 +104,14 @@ local function setupPlayer(player)
 	radarPass.Name = "HasRadar"
 	radarPass.Parent = state
 
-	local ok, data = pcall(function()
-		return SaveStore:GetAsync("u_" .. player.UserId)
-	end)
-	if ok and type(data) == "table" then
-		cash.Value = data.Rupees or 150
-		wins.Value = data.Escapes or 0
+	if SaveStore then
+		local ok, data = pcall(function()
+			return SaveStore:GetAsync("u_" .. player.UserId)
+		end)
+		if ok and type(data) == "table" then
+			cash.Value = data.Rupees or 150
+			wins.Value = data.Escapes or 0
+		end
 	end
 
 	pcall(function()
@@ -128,6 +138,7 @@ local function setupPlayer(player)
 end
 
 local function savePlayer(player)
+	if not SaveStore then return end
 	local ls = player:FindFirstChild("leaderstats")
 	if not ls then return end
 	pcall(function()
