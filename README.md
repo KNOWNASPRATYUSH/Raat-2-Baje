@@ -1,30 +1,15 @@
-# Log Kya Kahenge
+# Raat 2 Baje: Hostel Horror (Roblox Studio)
 
-**Log Kya Kahenge** is a narrative-driven Indian middle-class life simulator built with React, TypeScript, Tailwind CSS, and Vite.
+**Raat 2 Baje** is a 1st-person 3D Indian hostel survival horror game built for **Roblox Studio**, featuring **Solo (Private Server)** and **Multiplayer** modes, a patrolling **Night Warden AI**, **Phone Flashlight** battery survival, **Night Canteen (`₹`)** upgrades, and **Robux monetization** (`MarketplaceService`).
 
-Guide your character from age 5 to age 40—navigating school uniforms, gali cricket, board exams, coaching pressure, college friendships, office politics, family expectations, marriage, EMIs, and fatherhood.
+## Project Structure
 
-## Features
-
-- **Customizable Identity & Avatar**: Choose your name, hometown tier (Small Town, Tier-2, Metro), family background (Govt. Clerk, Small Shopkeeper, Private-Sector), childhood mindset (*Sanskari*, *Jugaadu*, *Baaghi*), skin tone, hairstyle, hair/outfit colors, and glasses.
-- **Branching Life Timeline (Ages 5–40)**: 19 milestone ages with narrative branches based on your family background, 10th-board stream (*Science*, *Commerce*, *Arts*), and career path (*IT/Corporate*, *Startup*, *Govt. Exam Prep*, *Family Business*).
-- **Stat-Gated Choices & Dynamic Crises**: Choices gated by *Skill*, *Duniya-daari* (Street Smarts), and *Sukoon* (Mental Peace), plus burnout/health crises and slice-of-life random events.
-- **Stage-Aware Daily Actions**: Spend Action Points each chapter on age-appropriate routines to balance Health, Sukoon, Skill, Duniya-daari, Izzat, Savings (₹), and relationships.
-- **Achievements & Hall of Lives**: 12 unlockable milestones and persistent local history of past playthroughs.
-
-## Tech Stack
-
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Lucide React
-- **Build & Lint**: Vite, Oxlint
-
-## Local Development
-
-```bash
-npm install
-npm run dev
-```
+- `roblox-studio/raat-2-baje/ServerScriptService/GameManager.server.lua` — Cloud save (`DataStoreService`), Solo/Multiplayer mode handler, Canteen shop (`₹`), and Robux Developer Products & GamePasses.
+- `roblox-studio/raat-2-baje/ServerScriptService/HostelBuilder.server.lua` — Procedural 2:00 AM 3D Indian Hostel, flickering tubelights, Fuse Keys, Cash pickups, Escape Gate, and Warden AI.
+- `roblox-studio/raat-2-baje/StarterPlayer/StarterPlayerScripts/FlashlightAndHUD.client.lua` — 1st-person POV lock, phone flashlight (`F`), Solo/Multiplayer selector, Canteen & Robux Shop UI, and VIP Warden Radar.
+- `roblox-studio/raat-2-baje/SETUP.md` — Step-by-step Roblox Studio setup & publishing guide.
 
 ## License
 
 **Proprietary — All Rights Reserved.**  
-Copyright © 2026 Pratyush Yadav. See [LICENSE](./LICENSE) for full terms. Unauthorized copying, modification, distribution, or commercial use is strictly prohibited.
+Copyright © 2026 Pratyush Yadav. See [LICENSE](./LICENSE) for full terms.
