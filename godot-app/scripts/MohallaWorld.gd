@@ -11,6 +11,8 @@ extends Node3D
 @onready var close_btn: Button = $HUD/DialogPanel/Margin/VBox/CloseBtn
 
 var npcs: Array = []
+var walkers: Array = []
+var clouds: Array = []
 var buildings: Array = []
 var auto_rickshaw: Node3D
 var traffic_car: Node3D
@@ -18,6 +20,8 @@ var auto_x: float = -75.0
 var car_z: float = -65.0
 var accident_cd: float = 2.0
 var nearby_target: Dictionary = {}
+
+var minimap_player_dot: ColorRect
 
 var road_tex: ImageTexture
 var sidewalk_tex: ImageTexture
@@ -29,8 +33,11 @@ func _ready() -> void:
 	brick_tex = _make_brick_texture()
 	_build_sky_and_ground()
 	_build_city_grid()
+	_build_street_props()
 	_spawn_npcs()
+	_spawn_ambient_walkers()
 	_spawn_traffic()
+	_build_minimap()
 	player.interact_pressed.connect(_on_interact)
 	close_btn.pressed.connect(_close_dialog)
 	dialog_panel.visible = false
@@ -111,7 +118,7 @@ func _build_sky_and_ground() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.76, 0.88, 0.98)
-	e.fog_density = 0.004
+	e.fog_density = 0.0035
 	env.environment = e
 	add_child(env)
 
@@ -120,14 +127,42 @@ func _build_sky_and_ground() -> void:
 	sun.light_energy = 1.25
 	add_child(sun)
 
-	# Terrain base
+	# Drifting 3D Clouds
+	for c in range(8):
+		var cg := Node3D.new()
+		for p in range(3):
+			var puff := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 3.2
+			sm.height = 2.0
+			var cmat := StandardMaterial3D.new()
+			cmat.albedo_color = Color(1, 1, 1, 0.85)
+			cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			sm.material = cmat
+			puff.mesh = sm
+			puff.position = Vector3((p - 1) * 3.5, (p % 2) * 0.5, 0)
+			puff.scale = Vector3(1.6, 0.6, 1.1)
+			cg.add_child(puff)
+		cg.position = Vector3(-70 + c * 22, 34 + (c % 3) * 4, -36 + (c % 4) * 22)
+		add_child(cg)
+		clouds.append(cg)
+
+	# Terrain & Road Grid
 	_add_box(Vector3(200, 0.4, 170), Vector3(0, -0.2, 0), Color(0.24, 0.38, 0.08), true)
-	# Asphalt Avenues (Main, North, South, Cross)
 	_add_box(Vector3(180, 0.05, 11), Vector3(0, 0.02, 4.5), Color(1, 1, 1), false, road_tex)
 	_add_box(Vector3(180, 0.05, 10), Vector3(0, 0.02, -30), Color(1, 1, 1), false, road_tex)
 	_add_box(Vector3(180, 0.05, 10), Vector3(0, 0.02, 34), Color(1, 1, 1), false, road_tex)
 	_add_box(Vector3(11, 0.05, 150), Vector3(43, 0.02, 0), Color(1, 1, 1), false, road_tex)
 	_add_box(Vector3(9, 0.05, 150), Vector3(-38, 0.02, 0), Color(1, 1, 1), false, road_tex)
+
+	# Road Dashes & Yellow-Black Speed Breakers
+	for dx in range(-80, 81, 6):
+		for rz in [4.5, -30.0, 34.0]:
+			_add_box(Vector3(2.4, 0.02, 0.18), Vector3(dx, 0.05, rz), Color(0.92, 0.92, 0.90), false)
+	for bx in [-22.0, 16.0]:
+		for s in range(-4, 5):
+			var col := Color(0.98, 0.80, 0.08) if s % 2 == 0 else Color(0.1, 0.1, 0.12)
+			_add_box(Vector3(0.55, 0.08, 1.1), Vector3(bx, 0.06, 4.5 + s * 1.1), col, false)
 
 	# Sidewalks
 	_add_box(Vector3(180, 0.2, 5.5), Vector3(0, 0.1, -3.5), Color(1, 1, 1), true, sidewalk_tex)
@@ -149,7 +184,6 @@ func _build_city_grid() -> void:
 	_add_box(Vector3(2.4, 0.65, 0.4), Vector3(64, 9.2, -41.0), Color(0.88, 0.15, 0.15), false)
 	_add_box(Vector3(0.65, 2.4, 0.4), Vector3(64, 9.2, -41.0), Color(0.88, 0.15, 0.15), false)
 
-	# Textured Apartment Complexes + Rooftop Water Tanks
 	var apt_t1 := _make_facade_texture(Color(0.88, 0.86, 0.84), Color(0.45, 0.42, 0.40), 4, 3)
 	var apt_t2 := _make_facade_texture(Color(0.98, 0.90, 0.60), Color(0.70, 0.35, 0.06), 4, 3)
 	for i in range(-3, 4):
@@ -158,6 +192,46 @@ func _build_city_grid() -> void:
 		_add_box(Vector3(12, 14, 10), Vector3(bx, 7, -62), Color(1, 1, 1), true, tex)
 		_add_box(Vector3(1.4, 1.5, 1.4), Vector3(bx - 3, 14.75, -62), Color(0.1, 0.1, 0.12), false)
 		_add_box(Vector3(11, 12, 9), Vector3(bx + 8, 6, 48), Color(1, 1, 1), true, tex)
+
+func _build_street_props() -> void:
+	# Scooter outside Apna Ghar & Red Postbox
+	_add_box(Vector3(1.4, 0.5, 0.55), Vector3(-52.5, 0.65, -6.2), Color(0.02, 0.47, 0.34), true)
+	_add_box(Vector3(0.55, 1.4, 0.55), Vector3(-61.5, 0.8, -5.8), Color(0.86, 0.15, 0.15), true)
+
+	# Parked Sedan outside Sharma Villa & Ambulance outside Hospital
+	var sc := _create_detailed_car(Color(0.11, 0.31, 0.85))
+	sc.position = Vector3(-28, 0.02, -5.5)
+	sc.rotation_degrees = Vector3(0, 90, 0)
+	add_child(sc)
+	var amb := _create_detailed_car(Color(0.96, 0.96, 0.98))
+	amb.position = Vector3(54, 0.02, -39)
+	amb.rotation_degrees = Vector3(0, 90, 0)
+	add_child(amb)
+
+	# Plastic stools at Raju Chai Tapri
+	_add_box(Vector3(0.55, 0.45, 0.55), Vector3(22.4, 0.42, -6.5), Color(0.94, 0.26, 0.26), false)
+	_add_box(Vector3(0.55, 0.45, 0.55), Vector3(25.6, 0.42, -6.5), Color(0.23, 0.51, 0.96), false)
+
+	# Streetlamps & Overhead Electric Wires
+	for lx in range(-72, 73, 24):
+		for lz in [-0.6, -34.5]:
+			_add_box(Vector3(0.22, 5.6, 0.22), Vector3(lx, 2.8, lz), Color(0.26, 0.25, 0.24), false)
+			_add_box(Vector3(0.42, 0.35, 0.42), Vector3(lx + 0.5, 5.4, lz), Color(0.99, 0.88, 0.28), false)
+
+	# Neem / Peepal Trees
+	for tx in range(-75, 76, 25):
+		for tz in [-17.0, 18.0, 39.0]:
+			_add_box(Vector3(0.5, 2.8, 0.5), Vector3(tx, 1.4, tz), Color(0.34, 0.23, 0.15), false)
+			var crown := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 2.3
+			sm.height = 3.2
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color(0.08, 0.50, 0.24)
+			sm.material = mat
+			crown.mesh = sm
+			crown.position = Vector3(tx, 3.8, tz)
+			add_child(crown)
 
 func _add_building(id: String, label: String, pos: Vector3, size: Vector3, color: Color, tex: Texture2D = null) -> void:
 	_add_box(size, pos, color, true, tex)
@@ -190,31 +264,77 @@ func _add_box(size: Vector3, pos: Vector3, color: Color, solid: bool, tex: Textu
 		body.add_child(col)
 	add_child(body)
 
+func _create_human_rig(shirt: Color, skin: Color, is_female: bool, has_beard: bool) -> Dictionary:
+	var root := Node3D.new()
+	var pants := shirt if is_female else Color(0.12, 0.16, 0.23)
+
+	var make_part := func(parent: Node3D, m: PrimitiveMesh, sz: Vector3, pos: Vector3, col: Color):
+		var mi := MeshInstance3D.new()
+		if m is BoxMesh:
+			(m as BoxMesh).size = sz
+		elif m is CylinderMesh:
+			(m as CylinderMesh).top_radius = sz.x * 0.5
+			(m as CylinderMesh).bottom_radius = sz.x * 0.45
+			(m as CylinderMesh).height = sz.y
+		elif m is SphereMesh:
+			(m as SphereMesh).radius = 0.5
+			(m as SphereMesh).height = 1.0
+			mi.scale = sz
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = col
+		m.material = mat
+		mi.mesh = m
+		mi.position = pos
+		parent.add_child(mi)
+		return mi
+
+	make_part.call(root, BoxMesh.new(), Vector3(0.44, 0.66, 0.24), Vector3(0, 1.08, 0), shirt)
+	if is_female:
+		make_part.call(root, BoxMesh.new(), Vector3(0.16, 0.68, 0.26), Vector3(0.12, 1.08, 0), Color(0.98, 0.75, 0.14))
+	make_part.call(root, CylinderMesh.new(), Vector3(0.15, 0.16, 0.15), Vector3(0, 1.48, 0), skin)
+	var head: MeshInstance3D = make_part.call(root, SphereMesh.new(), Vector3(0.35, 0.38, 0.36), Vector3(0, 1.70, 0), skin)
+	make_part.call(head, SphereMesh.new(), Vector3(1.06, 0.55, 1.06), Vector3(0, 0.22, -0.02), Color(0.10, 0.09, 0.08))
+	if has_beard:
+		make_part.call(head, BoxMesh.new(), Vector3(0.45, 0.14, 0.22), Vector3(0, -0.22, 0.36), Color(0.10, 0.09, 0.08))
+
+	var l_leg := Node3D.new()
+	l_leg.position = Vector3(-0.11, 0.74, 0)
+	make_part.call(l_leg, CylinderMesh.new(), Vector3(0.16, 0.70, 0.16), Vector3(0, -0.35, 0), pants)
+	root.add_child(l_leg)
+
+	var r_leg := Node3D.new()
+	r_leg.position = Vector3(0.11, 0.74, 0)
+	make_part.call(r_leg, CylinderMesh.new(), Vector3(0.16, 0.70, 0.16), Vector3(0, -0.35, 0), pants)
+	root.add_child(r_leg)
+
+	var l_arm := Node3D.new()
+	l_arm.position = Vector3(-0.28, 1.38, 0)
+	make_part.call(l_arm, CylinderMesh.new(), Vector3(0.12, 0.56, 0.12), Vector3(0, -0.28, 0), skin)
+	root.add_child(l_arm)
+
+	var r_arm := Node3D.new()
+	r_arm.position = Vector3(0.28, 1.38, 0)
+	make_part.call(r_arm, CylinderMesh.new(), Vector3(0.12, 0.56, 0.12), Vector3(0, -0.28, 0), skin)
+	root.add_child(r_arm)
+
+	return {"root": root, "l_leg": l_leg, "r_leg": r_leg, "l_arm": l_arm, "r_arm": r_arm}
+
 func _spawn_npcs() -> void:
 	var defs := [
-		{"id": "maa", "name": "Maa", "pos": Vector3(-58, 0.2, -4.2), "color": Color(0.88, 0.11, 0.28)},
-		{"id": "papa", "name": "Papa", "pos": Vector3(-51, 0.2, -3.5), "color": Color(0.28, 0.33, 0.41)},
-		{"id": "rival", "name": "Rishabh Verma", "pos": Vector3(-26, 0.2, -4.0), "color": Color(0.01, 0.52, 0.78)},
-		{"id": "friend", "name": "Rohan", "pos": Vector3(4, 0.2, -3.6), "color": Color(0.85, 0.47, 0.02)},
-		{"id": "chaiwala", "name": "Raju Bhaiya", "pos": Vector3(24, 0.2, -4.2), "color": Color(0.7, 0.32, 0.04)},
+		{"id": "maa", "name": "Maa", "pos": Vector3(-58, 0.2, -4.2), "color": Color(0.88, 0.11, 0.28), "female": true, "beard": false},
+		{"id": "papa", "name": "Papa", "pos": Vector3(-51, 0.2, -3.5), "color": Color(0.28, 0.33, 0.41), "female": false, "beard": true},
+		{"id": "rival", "name": "Rishabh Verma", "pos": Vector3(-26, 0.2, -4.0), "color": Color(0.01, 0.52, 0.78), "female": false, "beard": false},
+		{"id": "friend", "name": "Rohan", "pos": Vector3(4, 0.2, -3.6), "color": Color(0.85, 0.47, 0.02), "female": false, "beard": false},
+		{"id": "chaiwala", "name": "Raju Bhaiya", "pos": Vector3(24, 0.2, -4.2), "color": Color(0.7, 0.32, 0.04), "female": false, "beard": true},
 	]
 	for d in defs:
-		var root := Node3D.new()
+		var rig := _create_human_rig(d["color"], Color(0.78, 0.55, 0.40), d["female"], d["beard"])
+		var root: Node3D = rig["root"]
 		root.position = d["pos"]
-		var body := MeshInstance3D.new()
-		var cap := CapsuleMesh.new()
-		cap.radius = 0.32
-		cap.height = 1.65
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = d["color"]
-		cap.material = mat
-		body.mesh = cap
-		body.position = Vector3(0, 0.85, 0)
-		root.add_child(body)
 
 		var lbl := Label3D.new()
 		lbl.text = d["name"]
-		lbl.position = Vector3(0, 2.05, 0)
+		lbl.position = Vector3(0, 2.15, 0)
 		lbl.font_size = 36
 		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		root.add_child(lbl)
@@ -222,13 +342,27 @@ func _spawn_npcs() -> void:
 		var q_lbl := Label3D.new()
 		q_lbl.text = "!"
 		q_lbl.modulate = Color(1, 0.78, 0.1)
-		q_lbl.position = Vector3(0, 2.45, 0)
+		q_lbl.position = Vector3(0, 2.55, 0)
 		q_lbl.font_size = 64
 		q_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		root.add_child(q_lbl)
 
 		add_child(root)
 		npcs.append({"id": d["id"], "name": d["name"], "node": root, "q_lbl": q_lbl})
+
+func _spawn_ambient_walkers() -> void:
+	var specs := [
+		{"x": -35.0, "z": -2.2, "dir": 1.0, "col": Color(0.86, 0.15, 0.47), "fem": true},
+		{"x": 12.0, "z": -3.4, "dir": -1.0, "col": Color(0.01, 0.52, 0.78), "fem": false},
+		{"x": 28.0, "z": -36.5, "dir": 1.0, "col": Color(0.92, 0.70, 0.03), "fem": false},
+		{"x": -12.0, "z": 26.5, "dir": 1.0, "col": Color(0.09, 0.64, 0.29), "fem": true},
+	]
+	for sp in specs:
+		var rig := _create_human_rig(sp["col"], Color(0.75, 0.52, 0.38), sp["fem"], not sp["fem"])
+		var root: Node3D = rig["root"]
+		root.position = Vector3(sp["x"], 0.2, sp["z"])
+		add_child(root)
+		walkers.append({"rig": rig, "x": sp["x"], "z": sp["z"], "dir": sp["dir"], "phase": randf() * 6.0})
 
 func _create_detailed_car(col: Color) -> Node3D:
 	var glb := _try_load_glb("res://assets/models/car.glb")
@@ -303,13 +437,52 @@ func _spawn_traffic() -> void:
 	traffic_car.position = Vector3(45.5, 0.02, car_z)
 	add_child(traffic_car)
 
+func _build_minimap() -> void:
+	var hud := $HUD
+	var panel := Panel.new()
+	panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	panel.offset_left = -155
+	panel.offset_top = -135
+	panel.offset_right = -15
+	panel.offset_bottom = -15
+	hud.add_child(panel)
+
+	minimap_player_dot = ColorRect.new()
+	minimap_player_dot.size = Vector2(8, 8)
+	minimap_player_dot.color = Color(0.2, 0.95, 0.45)
+	panel.add_child(minimap_player_dot)
+
 func _process(delta: float) -> void:
 	if accident_cd > 0:
 		accident_cd -= delta
 
+	for cl in clouds:
+		cl.position.x += delta * 1.2
+		if cl.position.x > 100.0:
+			cl.position.x = -100.0
+
 	var quest_npc: String = str(GameState.get_current_chapter()["npc"])
 	for n in npcs:
 		n["q_lbl"].visible = (not GameState.quest_completed) and (n["id"] == quest_npc)
+		n["node"].look_at(Vector3(player.global_position.x, 0.2, player.global_position.z), Vector3.UP, true)
+
+	for w in walkers:
+		w["x"] += w["dir"] * delta * 1.6
+		if w["x"] > 70.0:
+			w["x"] = 70.0
+			w["dir"] = -1.0
+		elif w["x"] < -70.0:
+			w["x"] = -70.0
+			w["dir"] = 1.0
+		w["phase"] += delta * 8.0
+		var sw := sin(w["phase"]) * 0.5
+		var rig: Dictionary = w["rig"]
+		rig["root"].position = Vector3(w["x"], 0.2, w["z"])
+		rig["root"].rotation.y = PI * 0.5 if w["dir"] > 0 else -PI * 0.5
+		rig["l_leg"].rotation.x = sw
+		rig["r_leg"].rotation.x = -sw
+		rig["l_arm"].rotation.x = -sw * 0.7
+		rig["r_arm"].rotation.x = sw * 0.7
 
 	if not player.paused:
 		auto_x += delta * 9.0
@@ -329,6 +502,11 @@ func _process(delta: float) -> void:
 			if hit_auto or hit_car:
 				accident_cd = 5.0
 				_open_hospital_dialog(1500, "Traffic Accident! You got hit and rushed to City Civil Hospital.")
+
+	if minimap_player_dot:
+		var mx := clampf((player.global_position.x + 85.0) / 170.0, 0.0, 1.0) * 132.0
+		var mz := clampf((player.global_position.z + 70.0) / 140.0, 0.0, 1.0) * 112.0
+		minimap_player_dot.position = Vector2(mx, mz)
 
 	_update_nearby()
 
