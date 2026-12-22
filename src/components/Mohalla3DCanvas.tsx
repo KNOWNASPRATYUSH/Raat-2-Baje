@@ -383,7 +383,8 @@ export const Mohalla3DCanvas: React.FC<Mohalla3DCanvasProps> = ({
         }
       }
 
-      const speed = 225;
+      const hasCycle = (g.ownedItems ?? []).includes('hero_cycle');
+      const speed = hasCycle ? 280 : 225;
       const isMoving = Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05;
       if (isMoving) {
         const len = Math.hypot(dx, dy) || 1;

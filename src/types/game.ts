@@ -163,6 +163,8 @@ export interface GameState {
   rel: Relationships;
   flags: LifeFlags;
   unlockedAchievements: string[];
+  ownedItems: string[];
+  dayCount: number;
   diary: DiaryEntry[];
   pendingOutcome: {
     title: string;

@@ -1,5 +1,6 @@
 import { ACHIEVEMENTS } from '../data/achievements';
 import { LIFE_EVENTS, MILESTONE_AGES } from '../data/events';
+import type { ShopItem } from '../data/mohallaLife';
 import type {
   Achievement,
   AvatarConfig,
@@ -209,6 +210,8 @@ export function createInitialGameState(params: {
       parentsRetired: false,
     },
     unlockedAchievements: [],
+    ownedItems: [],
+    dayCount: 1,
     diary: [
       {
         id: 'birth',
@@ -335,6 +338,53 @@ export function performStreetActivity(
       toast: `Completed an extra shift! +${formatINR(bonus)}, +4 Skill, -5 Sukoon.`,
     };
   }
+}
+
+export function applyDirectEffect(
+  state: GameState,
+  effect: ChoiceEffect,
+  energyBonus = 0
+): GameState {
+  const next = structuredClone(state);
+  if (effect.stats) {
+    (Object.keys(effect.stats) as Array<keyof typeof effect.stats>).forEach((k) => {
+      const delta = effect.stats![k];
+      if (!delta) return;
+      if (k === 'money') {
+        next.stats.money += delta;
+      } else {
+        next.stats[k] = clamp(next.stats[k] + delta);
+      }
+    });
+  }
+  if (effect.rel) {
+    (Object.keys(effect.rel) as Array<keyof typeof effect.rel>).forEach((k) => {
+      const delta = effect.rel![k];
+      if (!delta) return;
+      next.rel[k] = clamp(next.rel[k] + delta);
+    });
+  }
+  if (effect.flags) {
+    next.flags = { ...next.flags, ...effect.flags };
+  }
+  if (energyBonus !== 0) {
+    next.energy = clamp(next.energy + energyBonus);
+  }
+  checkNewAchievements(next);
+  return next;
+}
+
+export function buyShopItem(state: GameState, item: ShopItem): { next: GameState; ok: boolean; toast: string } {
+  if ((state.ownedItems ?? []).includes(item.id)) {
+    return { next: state, ok: false, toast: `You already own ${item.name}.` };
+  }
+  if (state.stats.money < item.price) {
+    return { next: state, ok: false, toast: `Need ${formatINR(item.price)} to buy ${item.name}.` };
+  }
+  const next = applyDirectEffect(state, item.effect);
+  next.stats.money -= item.price;
+  next.ownedItems = [...(next.ownedItems ?? []), item.id];
+  return { next, ok: true, toast: `Purchased ${item.name}! (${item.desc})` };
 }
 
 export function applyChoice(state: GameState, choice: EventChoice): GameState {
@@ -480,6 +530,10 @@ export function advanceAfterOutcome(state: GameState): GameState {
     const netMonthly = next.flags.monthlySalary - next.flags.monthlyEmi - 14000;
     const saved = Math.max(-18000, Math.round(netMonthly * 0.35 * yearsPassed * 12));
     next.stats.money += saved;
+  }
+
+  if (next.flags.investedEarly && next.stats.money > 0) {
+    next.stats.money += Math.round(next.stats.money * 0.12);
   }
 
   if (targetAge >= 15 && next.avatar.outfit === 'uniform') {

@@ -29,14 +29,24 @@ import {
 import { AvatarCanvas } from './components/AvatarCanvas';
 import { BirthSetup } from './components/BirthSetup';
 import { CricketMiniGame } from './components/CricketMiniGame';
+import { HustleMiniGame } from './components/HustleMiniGame';
 import { Mohalla3DCanvas, type NearbyTarget } from './components/Mohalla3DCanvas';
 import { StatBar } from './components/StatBar';
 import { SummaryScreen } from './components/SummaryScreen';
 import { ACHIEVEMENTS } from './data/achievements';
+import {
+  MOHALLA_SHOP_ITEMS,
+  NPC_CONVERSATIONS,
+  STREET_ENCOUNTERS,
+  type NpcDialogOption,
+  type StreetEncounter,
+} from './data/mohallaLife';
 import type { StreetNpc } from './data/world';
 import {
   advanceAfterOutcome,
   applyChoice,
+  applyDirectEffect,
+  buyShopItem,
   createInitialGameState,
   formatINR,
   getEventById,
@@ -44,7 +54,7 @@ import {
   performStreetActivity,
   SAVE_KEY,
 } from './engine/simulation';
-import type { AvatarConfig, GameState, PlayerPosition } from './types/game';
+import type { AvatarConfig, GameState, NpcId, PlayerPosition } from './types/game';
 import { useDeviceType } from './utils/device';
 import { sound } from './utils/sound';
 
@@ -65,11 +75,16 @@ export function App() {
   const [hudPanel, setHudPanel] = useState<HudPanel>(null);
   const [activeQuestOpen, setActiveQuestOpen] = useState(false);
   const [chatterModal, setChatterModal] = useState<{
+    npcId: NpcId;
     npcName: string;
     role: string;
     line: string;
+    replied: boolean;
   } | null>(null);
   const [homeMenuOpen, setHomeMenuOpen] = useState(false);
+  const [kiranaOpen, setKiranaOpen] = useState(false);
+  const [hustleGameOpen, setHustleGameOpen] = useState(false);
+  const [encounterModal, setEncounterModal] = useState<StreetEncounter | null>(null);
   const [cricketOpen, setCricketOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -95,6 +110,9 @@ export function App() {
     setActiveQuestOpen(false);
     setChatterModal(null);
     setHomeMenuOpen(false);
+    setKiranaOpen(false);
+    setHustleGameOpen(false);
+    setEncounterModal(null);
     setCricketOpen(false);
     setToast(null);
   };
@@ -110,16 +128,24 @@ export function App() {
         setActiveQuestOpen(true);
         return;
       }
-      const lines = npc.chatter(game);
-      const line = lines[Math.floor(Math.random() * lines.length)];
+      const conv = NPC_CONVERSATIONS[npc.id];
       setChatterModal({
+        npcId: npc.id,
         npcName: npc.name(game),
         role: npc.role(game),
-        line,
+        line: conv.greeting(game),
+        replied: false,
       });
     },
     [game]
   );
+
+  const maybeTriggerEncounter = useCallback(() => {
+    if (Math.random() < 0.28) {
+      const enc = STREET_ENCOUNTERS[Math.floor(Math.random() * STREET_ENCOUNTERS.length)];
+      setEncounterModal(enc);
+    }
+  }, []);
 
   const handleInteract = useCallback(
     (target: NonNullable<NearbyTarget>) => {
@@ -141,21 +167,21 @@ export function App() {
         const res = performStreetActivity(game, 'chai');
         setGame(res.next);
         setToast(res.toast);
+        maybeTriggerEncounter();
       } else if (bId === 'kirana_cafe') {
-        const res = performStreetActivity(game, 'hustle');
-        setGame(res.next);
-        setToast(res.toast);
+        setKiranaOpen(true);
       } else if (bId === 'gate') {
         const res = performStreetActivity(game, 'gate_work');
         setGame(res.next);
         setToast(res.toast);
+        maybeTriggerEncounter();
       } else if (bId === 'sharma_house') {
         const res = performStreetActivity(game, 'sharma_peek');
         setGame(res.next);
         setToast(res.toast);
       }
     },
-    [game, openNpcInteraction]
+    [game, openNpcInteraction, maybeTriggerEncounter]
   );
 
   if (!game || !game.started) {
@@ -181,6 +207,9 @@ export function App() {
       game.pendingOutcome ||
       chatterModal ||
       homeMenuOpen ||
+      kiranaOpen ||
+      hustleGameOpen ||
+      encounterModal ||
       cricketOpen ||
       controlsOpen ||
       hudPanel
@@ -641,7 +670,7 @@ export function App() {
         </div>
       )}
 
-      {/* === MODAL 1: RPG STREET CHATTER === */}
+      {/* === MODAL 1: RPG STREET CONVERSATION === */}
       {chatterModal && (
         <div className="fixed inset-0 z-40 bg-stone-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
           <div className="w-full max-w-lg bg-stone-900 border border-stone-700 rounded-3xl p-6 shadow-2xl animate-fade-slide">
@@ -662,6 +691,40 @@ export function App() {
             <p className="text-stone-200 text-sm sm:text-base leading-relaxed mb-5">
               “{chatterModal.line}”
             </p>
+
+            {!chatterModal.replied ? (
+              <div className="space-y-2 mb-3">
+                {NPC_CONVERSATIONS[chatterModal.npcId].options.map((opt: NpcDialogOption) => {
+                  const cantAfford = Boolean(opt.costMoney && game.stats.money < opt.costMoney);
+                  const lowEnergy = Boolean(opt.energyCost && game.energy < opt.energyCost);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={cantAfford || lowEnergy}
+                      onClick={() => {
+                        const eff = opt.effect(game);
+                        const next = applyDirectEffect(
+                          game,
+                          eff,
+                          -(opt.energyCost ?? 0) + (opt.id === 'chai_special' ? 20 : 0)
+                        );
+                        setGame(next);
+                        setChatterModal({
+                          ...chatterModal,
+                          line: opt.reply(next),
+                          replied: true,
+                        });
+                      }}
+                      className="w-full p-3 rounded-xl bg-stone-950 hover:bg-stone-800 disabled:opacity-45 disabled:cursor-not-allowed border border-stone-800 text-left text-xs font-medium text-stone-200 transition cursor-pointer"
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
             <button
               type="button"
               onClick={() => setChatterModal(null)}
@@ -896,8 +959,151 @@ export function App() {
             setGame(res.next);
             setToast(res.toast);
             setCricketOpen(false);
+            maybeTriggerEncounter();
           }}
         />
+      )}
+
+      {/* === MODAL 4B: GUPTA KIRANA & MOHALLA SHOP === */}
+      {kiranaOpen && (
+        <div className="fixed inset-0 z-40 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg max-h-[85dvh] bg-stone-900 border border-amber-500/35 rounded-3xl p-6 flex flex-col shadow-2xl animate-fade-slide">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-800">
+              <div>
+                <h3 className="font-serif-display text-xl font-bold text-amber-300">
+                  Gupta Kirana &amp; Mohalla Market
+                </h3>
+                <p className="text-xs text-stone-400">
+                  Work the counter for ₹ or buy upgrades for your life.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setKiranaOpen(false)}
+                className="p-1 text-stone-400 hover:text-stone-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto pt-4 space-y-4 pr-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (game.energy < 20) {
+                    setToast('Too tired! Rest at Apna Ghar first.');
+                    return;
+                  }
+                  setKiranaOpen(false);
+                  setHustleGameOpen(true);
+                }}
+                className="w-full p-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-left cursor-pointer"
+              >
+                <div className="text-sm">Play Kirana Hisaab Mini-Game (Earn ₹) →</div>
+                <div className="text-xs opacity-80 font-normal">
+                  Total 3 quick customer bills to earn cash &amp; Duniya-daari!
+                </div>
+              </button>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                  Mohalla Shop &amp; Milestones
+                </div>
+                {MOHALLA_SHOP_ITEMS.filter((it) => game.age >= it.minAge).map((item) => {
+                  const owned = (game.ownedItems ?? []).includes(item.id);
+                  const canAfford = game.stats.money >= item.price;
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-xl">{item.icon}</span>
+                        <div>
+                          <div className="text-xs font-semibold text-stone-100">{item.name}</div>
+                          <div className="text-[11px] text-stone-400">{item.desc}</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={owned || !canAfford}
+                        onClick={() => {
+                          const res = buyShopItem(game, item);
+                          setGame(res.next);
+                          setToast(res.toast);
+                          if (res.ok) sound.playChime();
+                        }}
+                        className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          owned
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                            : canAfford
+                              ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 cursor-pointer'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {owned ? 'Owned' : formatINR(item.price)}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* === MODAL 4C: KIRANA HISAAB MINI-GAME === */}
+      {hustleGameOpen && (
+        <HustleMiniGame
+          age={game.age}
+          onClose={() => setHustleGameOpen(false)}
+          onComplete={(correctCount) => {
+            const basePay = game.age < 16 ? 120 : game.age < 23 ? 1200 : 3500;
+            const earned = Math.max(50, correctCount * basePay);
+            const next = applyDirectEffect(
+              game,
+              { stats: { money: earned, streetSmarts: 3 + correctCount } },
+              -20
+            );
+            setGame(next);
+            setHustleGameOpen(false);
+            setToast(`Got ${correctCount}/3 right! Earned ${formatINR(earned)} & +${3 + correctCount} Duniya-daari.`);
+          }}
+        />
+      )}
+
+      {/* === MODAL 4D: RANDOM STREET ENCOUNTER === */}
+      {encounterModal && (
+        <div className="fixed inset-0 z-40 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-stone-900 border border-amber-500/35 rounded-3xl p-6 space-y-4 shadow-2xl animate-fade-slide">
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              Mohalla Encounter
+            </span>
+            <h3 className="font-serif-display text-xl font-bold text-stone-50">
+              {encounterModal.title}
+            </h3>
+            <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
+              {encounterModal.prompt}
+            </p>
+            <div className="space-y-2.5">
+              {encounterModal.choices.map((ch, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    const next = applyDirectEffect(game, ch.effect);
+                    setGame(next);
+                    setToast(ch.outcome);
+                    setEncounterModal(null);
+                  }}
+                  className="w-full p-3.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-800 text-left text-xs font-medium text-stone-200 cursor-pointer"
+                >
+                  {ch.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* === MODAL 5: DEVICE CONTROLS & BUTTON GUIDE === */}
