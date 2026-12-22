@@ -283,7 +283,7 @@ export const MohallaCanvas: React.FC<MohallaCanvasProps> = ({
     return () => cancelAnimationFrame(animId);
   }, [onInteract, onNearbyChange, onPositionCommit]);
 
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (paused) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -299,11 +299,11 @@ export const MohallaCanvas: React.FC<MohallaCanvasProps> = ({
     const worldX = clickX + camX;
     const worldY = Math.max(SIDEWALK_TOP + 8, Math.min(SIDEWALK_BOTTOM, clickY));
 
-    // If clicked directly on nearby target, interact immediately
+    // If tapped/clicked directly on nearby target, interact immediately
     const nearby = getNearestTarget(posRef.current.x, posRef.current.y);
     if (nearby) {
       const tx = nearby.type === 'npc' ? nearby.npc.x : nearby.building.x;
-      if (Math.abs(worldX - tx) < 42) {
+      if (Math.abs(worldX - tx) < 48) {
         onInteract(nearby);
         return;
       }
@@ -317,8 +317,8 @@ export const MohallaCanvas: React.FC<MohallaCanvasProps> = ({
       ref={canvasRef}
       width={960}
       height={VIEW_HEIGHT}
-      onClick={handleCanvasClick}
-      className="w-full h-auto rounded-2xl border border-stone-800 shadow-2xl cursor-crosshair bg-stone-950 block select-none"
+      onPointerDown={handleCanvasPointerDown}
+      className="w-full h-auto rounded-2xl border border-stone-800 shadow-2xl cursor-crosshair bg-stone-950 block select-none touch-none"
     />
   );
 };

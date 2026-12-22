@@ -10,6 +10,7 @@ import {
   Coins,
   Compass,
   Flame,
+  Gamepad2,
   Heart,
   Home,
   Lock,
@@ -43,6 +44,7 @@ import {
   SAVE_KEY,
 } from './engine/simulation';
 import type { AvatarConfig, GameState, PlayerPosition } from './types/game';
+import { useDeviceType } from './utils/device';
 
 export function App() {
   const [game, setGame] = useState<GameState | null>(() => {
@@ -54,6 +56,7 @@ export function App() {
     }
   });
 
+  const device = useDeviceType();
   const [nearby, setNearby] = useState<NearbyTarget>(null);
   const [activeQuestOpen, setActiveQuestOpen] = useState(false);
   const [chatterModal, setChatterModal] = useState<{
@@ -63,6 +66,7 @@ export function App() {
   } | null>(null);
   const [homeMenuOpen, setHomeMenuOpen] = useState(false);
   const [cricketOpen, setCricketOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [mobileDir, setMobileDir] = useState({ dx: 0, dy: 0 });
 
@@ -166,7 +170,12 @@ export function App() {
   const eventPrompt =
     typeof currentEvent.prompt === 'function' ? currentEvent.prompt(game) : currentEvent.prompt;
   const paused = Boolean(
-    activeQuestOpen || game.pendingOutcome || chatterModal || homeMenuOpen || cricketOpen
+    activeQuestOpen ||
+      game.pendingOutcome ||
+      chatterModal ||
+      homeMenuOpen ||
+      cricketOpen ||
+      controlsOpen
   );
 
   const cycleOutfit = () => {
@@ -236,6 +245,18 @@ export function App() {
               {ACHIEVEMENTS.length}
             </span>
 
+            {device !== 'phone' && (
+              <button
+                type="button"
+                onClick={() => setControlsOpen(true)}
+                title="Controls & Button Guide"
+                aria-label="Controls & Button Guide"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-amber-300 transition cursor-pointer"
+              >
+                <Gamepad2 className="w-4 h-4" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleRestart}
@@ -266,7 +287,9 @@ export function App() {
             )}
           </div>
           <span className="text-[11px] text-stone-400">
-            WASD / Arrows or Click to Walk • E / Space to Interact
+            {device === 'pc'
+              ? 'WASD / Arrows or Click to Walk • E / Space to Interact'
+              : 'Tap street to walk • Use D-Pad & Interact button below'}
           </span>
         </div>
 
@@ -288,66 +311,68 @@ export function App() {
             </div>
           )}
 
-          {/* Mobile / Quick On-Screen Controls */}
-          <div className="mt-3 flex items-center justify-between gap-4 sm:hidden">
-            <div className="grid grid-cols-3 gap-1.5 w-36">
-              <div />
+          {/* Mobile / Tablet Touch Controls */}
+          {(device === 'phone' || device === 'tablet') && (
+            <div className="mt-3 flex items-center justify-between gap-4 select-none">
+              <div className="grid grid-cols-3 gap-1.5 w-36 touch-none">
+                <div />
+                <button
+                  type="button"
+                  onPointerDown={() => setMobileDir({ dx: 0, dy: -1 })}
+                  onPointerUp={() => setMobileDir({ dx: 0, dy: 0 })}
+                  onPointerLeave={() => setMobileDir({ dx: 0, dy: 0 })}
+                  onPointerCancel={() => setMobileDir({ dx: 0, dy: 0 })}
+                  className="p-2.5 rounded-xl bg-stone-900 active:bg-amber-500/30 border border-stone-700 flex justify-center touch-none"
+                >
+                  <ArrowUp className="w-4 h-4" />
+                </button>
+                <div />
+                <button
+                  type="button"
+                  onPointerDown={() => setMobileDir({ dx: -1, dy: 0 })}
+                  onPointerUp={() => setMobileDir({ dx: 0, dy: 0 })}
+                  onPointerLeave={() => setMobileDir({ dx: 0, dy: 0 })}
+                  onPointerCancel={() => setMobileDir({ dx: 0, dy: 0 })}
+                  className="p-2.5 rounded-xl bg-stone-900 active:bg-amber-500/30 border border-stone-700 flex justify-center touch-none"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={() => setMobileDir({ dx: 0, dy: 1 })}
+                  onPointerUp={() => setMobileDir({ dx: 0, dy: 0 })}
+                  onPointerLeave={() => setMobileDir({ dx: 0, dy: 0 })}
+                  onPointerCancel={() => setMobileDir({ dx: 0, dy: 0 })}
+                  className="p-2.5 rounded-xl bg-stone-900 active:bg-amber-500/30 border border-stone-700 flex justify-center touch-none"
+                >
+                  <ArrowDown className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={() => setMobileDir({ dx: 1, dy: 0 })}
+                  onPointerUp={() => setMobileDir({ dx: 0, dy: 0 })}
+                  onPointerLeave={() => setMobileDir({ dx: 0, dy: 0 })}
+                  onPointerCancel={() => setMobileDir({ dx: 0, dy: 0 })}
+                  className="p-2.5 rounded-xl bg-stone-900 active:bg-amber-500/30 border border-stone-700 flex justify-center touch-none"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+
               <button
                 type="button"
-                onTouchStart={() => setMobileDir({ dx: 0, dy: -1 })}
-                onTouchEnd={() => setMobileDir({ dx: 0, dy: 0 })}
-                onMouseDown={() => setMobileDir({ dx: 0, dy: -1 })}
-                onMouseUp={() => setMobileDir({ dx: 0, dy: 0 })}
-                className="p-2.5 rounded-xl bg-stone-900 border border-stone-700 flex justify-center"
+                disabled={!nearby}
+                onClick={() => nearby && handleInteract(nearby)}
+                className="flex-1 py-4 px-4 rounded-2xl bg-amber-500 active:bg-amber-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-bold text-xs touch-none"
               >
-                <ArrowUp className="w-4 h-4" />
-              </button>
-              <div />
-              <button
-                type="button"
-                onTouchStart={() => setMobileDir({ dx: -1, dy: 0 })}
-                onTouchEnd={() => setMobileDir({ dx: 0, dy: 0 })}
-                onMouseDown={() => setMobileDir({ dx: -1, dy: 0 })}
-                onMouseUp={() => setMobileDir({ dx: 0, dy: 0 })}
-                className="p-2.5 rounded-xl bg-stone-900 border border-stone-700 flex justify-center"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onTouchStart={() => setMobileDir({ dx: 0, dy: 1 })}
-                onTouchEnd={() => setMobileDir({ dx: 0, dy: 0 })}
-                onMouseDown={() => setMobileDir({ dx: 0, dy: 1 })}
-                onMouseUp={() => setMobileDir({ dx: 0, dy: 0 })}
-                className="p-2.5 rounded-xl bg-stone-900 border border-stone-700 flex justify-center"
-              >
-                <ArrowDown className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onTouchStart={() => setMobileDir({ dx: 1, dy: 0 })}
-                onTouchEnd={() => setMobileDir({ dx: 0, dy: 0 })}
-                onMouseDown={() => setMobileDir({ dx: 1, dy: 0 })}
-                onMouseUp={() => setMobileDir({ dx: 0, dy: 0 })}
-                className="p-2.5 rounded-xl bg-stone-900 border border-stone-700 flex justify-center"
-              >
-                <ArrowRight className="w-4 h-4" />
+                {nearby
+                  ? nearby.type === 'npc'
+                    ? `Talk: ${nearby.npc.name(game)}`
+                    : nearby.building.actionHint(game)
+                  : 'Walk near someone or a shop'}
               </button>
             </div>
-
-            <button
-              type="button"
-              disabled={!nearby}
-              onClick={() => nearby && handleInteract(nearby)}
-              className="flex-1 py-4 px-4 rounded-2xl bg-amber-500 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-bold text-xs"
-            >
-              {nearby
-                ? nearby.type === 'npc'
-                  ? `Talk: ${nearby.npc.name(game)}`
-                  : nearby.building.actionHint(game)
-                : 'Walk near someone or a shop'}
-            </button>
-          </div>
+          )}
         </div>
 
         {/* Lower Dashboard: Avatar & Stats | Relationships | Diary */}
@@ -731,6 +756,79 @@ export function App() {
             setCricketOpen(false);
           }}
         />
+      )}
+
+      {/* === MODAL 5: DEVICE CONTROLS & BUTTON GUIDE === */}
+      {controlsOpen && (
+        <div className="fixed inset-0 z-50 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-stone-900 border border-amber-500/35 rounded-3xl p-6 space-y-4 shadow-2xl animate-fade-slide">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Gamepad2 className="w-4 h-4 text-amber-400" />
+                <h3 className="font-serif-display text-xl font-bold text-stone-50">
+                  {device === 'tablet' ? 'Tablet & Touch Controls' : 'PC Controls & Buttons'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setControlsOpen(false)}
+                className="p-1 text-stone-400 hover:text-stone-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              {device === 'tablet' ? (
+                <>
+                  <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex justify-between gap-3">
+                    <span className="font-semibold text-amber-300">Tap Street / D-Pad</span>
+                    <span className="text-stone-300 text-right">Walk around the mohalla</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex justify-between gap-3">
+                    <span className="font-semibold text-amber-300">Tap NPC / Interact</span>
+                    <span className="text-stone-300 text-right">Talk to people &amp; enter shops</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex justify-between gap-3">
+                    <span className="font-semibold text-amber-300">SWING BAT Button</span>
+                    <span className="text-stone-300 text-right">Hit the ball in Gali Cricket</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex justify-between gap-3">
+                    <span className="font-semibold text-amber-300">Keyboard (if attached)</span>
+                    <span className="text-stone-300 text-right">WASD / Arrows + E / Space</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex justify-between gap-3">
+                    <span className="font-semibold text-amber-300">W A S D / Arrow Keys</span>
+                    <span className="text-stone-300 text-right">Walk along the street</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex justify-between gap-3">
+                    <span className="font-semibold text-amber-300">Click on Street</span>
+                    <span className="text-stone-300 text-right">Auto-walk to spot or interact</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex justify-between gap-3">
+                    <span className="font-semibold text-amber-300">E / Space / Enter</span>
+                    <span className="text-stone-300 text-right">Talk to NPC or enter building</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-stone-950/80 border border-stone-800 flex justify-between gap-3">
+                    <span className="font-semibold text-amber-300">Space (Cricket) / Esc</span>
+                    <span className="text-stone-300 text-right">Swing bat / Close mini-game</span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setControlsOpen(false)}
+              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs cursor-pointer"
+            >
+              Got It
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
