@@ -9,6 +9,7 @@ local Remotes = ReplicatedStorage:WaitForChild("RaatRemotes")
 local BuyCanteenEvent = Remotes:WaitForChild("BuyCanteen")
 local PromptRobuxEvent = Remotes:WaitForChild("PromptRobux")
 local ToastEvent = Remotes:WaitForChild("Toast")
+local ChooseModeEvent = Remotes:WaitForChild("ChooseMode")
 
 local ls = player:WaitForChild("leaderstats")
 local st = player:WaitForChild("HostelState")
@@ -177,6 +178,56 @@ end
 
 canteenBtn.MouseButton1Click:Connect(openCanteen)
 robuxBtn.MouseButton1Click:Connect(openRobuxShop)
+
+-- Solo vs Multiplayer Start Overlay (only in public servers)
+if game.PrivateServerId == "" then
+	local modePanel = Instance.new("Frame")
+	modePanel.Size = UDim2.new(0, 340, 0, 200)
+	modePanel.Position = UDim2.new(0.5, -170, 0.5, -100)
+	modePanel.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+	modePanel.Parent = gui
+	Instance.new("UICorner", modePanel).CornerRadius = UDim.new(0, 16)
+
+	local mTitle = Instance.new("TextLabel")
+	mTitle.Size = UDim2.new(1, -24, 0, 48)
+	mTitle.Position = UDim2.new(0, 12, 0, 12)
+	mTitle.BackgroundTransparency = 1
+	mTitle.TextColor3 = Color3.fromRGB(251, 191, 36)
+	mTitle.Font = Enum.Font.GothamBold
+	mTitle.TextSize = 18
+	mTitle.Text = "Raat 2 Baje — Choose Mode"
+	mTitle.Parent = modePanel
+
+	local soloBtn = Instance.new("TextButton")
+	soloBtn.Size = UDim2.new(1, -32, 0, 48)
+	soloBtn.Position = UDim2.new(0, 16, 0, 72)
+	soloBtn.BackgroundColor3 = Color3.fromRGB(59, 130, 246)
+	soloBtn.TextColor3 = Color3.new(1, 1, 1)
+	soloBtn.Font = Enum.Font.GothamBold
+	soloBtn.TextSize = 14
+	soloBtn.Text = "SOLO (Private Hostel)"
+	soloBtn.Parent = modePanel
+	Instance.new("UICorner", soloBtn).CornerRadius = UDim.new(0, 10)
+	soloBtn.MouseButton1Click:Connect(function()
+		modePanel:Destroy()
+		ChooseModeEvent:FireServer("solo")
+	end)
+
+	local multiBtn = Instance.new("TextButton")
+	multiBtn.Size = UDim2.new(1, -32, 0, 48)
+	multiBtn.Position = UDim2.new(0, 16, 0, 132)
+	multiBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+	multiBtn.TextColor3 = Color3.fromRGB(15, 15, 20)
+	multiBtn.Font = Enum.Font.GothamBold
+	multiBtn.TextSize = 14
+	multiBtn.Text = "MULTIPLAYER (With Friends)"
+	multiBtn.Parent = modePanel
+	Instance.new("UICorner", multiBtn).CornerRadius = UDim.new(0, 10)
+	multiBtn.MouseButton1Click:Connect(function()
+		modePanel:Destroy()
+		ChooseModeEvent:FireServer("multiplayer")
+	end)
+end
 
 -- Attach Flashlight to Head
 local currentSpotLight = nil

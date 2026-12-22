@@ -3,6 +3,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
 local DataStoreService = game:GetService("DataStoreService")
+local TeleportService = game:GetService("TeleportService")
+local RunService = game:GetService("RunService")
 
 local SaveStore = DataStoreService:GetDataStore("Raat2Baje_v1")
 
@@ -35,6 +37,10 @@ PromptRobuxEvent.Parent = Remotes
 local ToastEvent = Instance.new("RemoteEvent")
 ToastEvent.Name = "Toast"
 ToastEvent.Parent = Remotes
+
+local ChooseModeEvent = Instance.new("RemoteEvent")
+ChooseModeEvent.Name = "ChooseMode"
+ChooseModeEvent.Parent = Remotes
 
 local function setupPlayer(player)
 	local leaderstats = Instance.new("Folder")
@@ -129,6 +135,27 @@ BuyCanteenEvent.OnServerEvent:Connect(function(player, itemId)
 		ToastEvent:FireClient(player, "Bribed Watchman (-₹1,500)! +1 Fuse Key!")
 	else
 		ToastEvent:FireClient(player, "Not enough ₹! Explore dark rooms or use the Robux Shop.")
+	end
+end)
+
+-- Solo vs Multiplayer Mode Handler
+ChooseModeEvent.OnServerEvent:Connect(function(player, mode)
+	if mode == "solo" then
+		if RunService:IsStudio() then
+			ToastEvent:FireClient(player, "Solo Mode active (Studio test).")
+		else
+			local ok, code = pcall(function()
+				return TeleportService:ReserveServer(game.PlaceId)
+			end)
+			if ok and code then
+				ToastEvent:FireClient(player, "Creating your private Solo Hostel...")
+				TeleportService:TeleportToPrivateServer(game.PlaceId, code, { player })
+			else
+				ToastEvent:FireClient(player, "Solo server busy—starting in current hostel!")
+			end
+		end
+	else
+		ToastEvent:FireClient(player, "Multiplayer Mode: Survive Raat 2 Baje together!")
 	end
 end)
 
